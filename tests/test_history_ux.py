@@ -25,6 +25,24 @@ class HistoryUX(unittest.TestCase):
         self.page.on("pageerror", lambda e: self.errors.append(str(e)))
     def tearDown(self):
         self.context.close()
+    def test_history_defaults_to_all_dates_grouped_by_local_day(self):
+        self.page.add_init_script("""localStorage.setItem('ssv_h', JSON.stringify([
+          {id: 1, datumIso: new Date(2026, 0, 1, 23, 45).toISOString(), ms: 12000, disc: 'zimska', ekipa: 'A'},
+          {id: 2, datumIso: new Date(2026, 0, 2, 0, 15).toISOString(), ms: 13000, disc: 'letna', ekipa: 'B'},
+          {id: 3, datumIso: new Date(2026, 0, 2, 9, 0).toISOString(), ms: 14000, disc: 'zimska', ekipa: 'A'}
+        ]));""")
+        self.page.goto(self.url + '/history.html')
+        groups = self.page.locator('#hvRuns .hv-category')
+        self.assertEqual(groups.evaluate_all('(els) => els.map(el => el.dataset.key)'), ['2026-01-02', '2026-01-01'])
+        self.assertEqual(self.page.locator('.hv-run-item:visible').evaluate_all('(els) => els.map(el => el.dataset.id)'), ['3', '2'])
+        self.page.locator('[data-key="2026-01-01"] .hv-cat-header').click()
+        self.assertEqual(self.page.locator('.hv-run-item:visible').count(), 3)
+        self.page.get_by_role('button', name='Filtri').click()
+        self.page.locator('#filterOverlay [data-sort="best"]').click()
+        self.page.locator('#filterOverlay .panel-close').click()
+        self.assertEqual(groups.count(), 0)
+        self.assertEqual(self.page.locator('.hv-run-item:visible').evaluate_all('(els) => els.map(el => el.dataset.id)'), ['1', '2', '3'])
+        self.assertEqual(self.errors, [])
     def test_stats_initializes_with_saved_filter(self):
         self.page.add_init_script("sessionStorage.setItem('ssv_hv_filters', JSON.stringify({disc:'zimska'})); localStorage.setItem('ssv_h', JSON.stringify([{id:1, datumIso:'2026-01-01T10:00:00Z', ms:12000, disc:'zimska', ekipa:'A'}]));")
         self.page.goto(self.url + '/stats.html')
@@ -65,8 +83,11 @@ class HistoryUX(unittest.TestCase):
         self.page.add_init_script("localStorage.setItem('ssv_h',JSON.stringify(Array.from({length:40},(_,i)=>({id:i+1,datumIso:'2026-01-01T10:00:00Z',ms:12000,disc:'zimska',ekipa:'A'}))));")
         self.page.goto(self.url + '/history.html')
         self.page.locator('.hv-run-item').first.wait_for()
-        self.page.locator('#hvRuns').evaluate('(el) => el.scrollTop = el.scrollHeight')
-        self.assertGreater(self.page.locator('#hvRuns').evaluate('(el) => el.scrollTop'), 0)
+        toolbar_y = self.page.locator('#hvTbCount').bounding_box()['y']
+        self.page.locator('#hvRuns').hover()
+        self.page.mouse.wheel(0, 500)
+        self.page.wait_for_function("document.getElementById('hvRuns').scrollTop > 0")
+        self.assertEqual(self.page.locator('#hvTbCount').bounding_box()['y'], toolbar_y)
         self.page.get_by_role('button', name='Filtri').click()
         self.page.locator('#filterOverlay [data-disc="letna"]').click()
         self.page.locator('#filterOverlay .panel-close').click()

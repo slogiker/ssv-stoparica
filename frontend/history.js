@@ -144,7 +144,7 @@ function buildHistoryView() {
       updateHvStats();
       return;
     }
-    if (hvPeriod !== 'all' && hvSort === 'index') {
+    if (hvSort === 'index') {
       renderCategorizedList(filtered, container);
     } else {
       renderFlatList(getSortedHv(filtered), container);
@@ -157,10 +157,15 @@ function renderFlatList(list, container) {
   list.forEach(r => container.appendChild(makeRunItem(r)));
 }
 
+let openedInitialHistoryGroup = false;
 function renderCategorizedList(list, container) {
-  groupRuns(list, hvPeriod).forEach(([key, group]) => {
-    if (group.length) container.appendChild(makeCategoryEl(key, group));
-  });
+  // The date range and grouping are separate: "Vse" includes every day.
+  const groups = groupRuns(getSortedHv(list), hvPeriod === 'all' ? 'day' : hvPeriod);
+  if (!openedInitialHistoryGroup && groups.length) {
+    hvExpanded.add(groups[0][0]);
+    openedInitialHistoryGroup = true;
+  }
+  for (const [key, group] of groups) container.appendChild(makeCategoryEl(key, group));
 }
 
 // ── DOM BUILDERS ──
