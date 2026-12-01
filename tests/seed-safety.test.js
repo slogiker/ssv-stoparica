@@ -59,14 +59,24 @@ test('bootstrap never elevates or resets an existing account, including case var
   assert.deepEqual(db.prepare('SELECT * FROM users').all(), before); db.close();
 }));
 
-test('preview creates demo user and 60 runs once without altering existing credentials', async () => withEnv({SSV_PREVIEW_FIXTURES:'1', SSV_BOOTSTRAP_ADMIN:'1', ADMIN_EMAIL:'admin@example.org', ADMIN_PASSWORD:'private-password'}, async () => {
-  const db = database(); await seedDemo(db);
+test('preview adds varied fixtures once, preserves existing runs and never restores deleted fixtures', async () => withEnv({SSV_PREVIEW_FIXTURES:'1', SSV_BOOTSTRAP_ADMIN:'1', ADMIN_EMAIL:'admin@example.org', ADMIN_PASSWORD:'private-password'}, async () => {
+  const db = database();
+  const hash = await bcrypt.hash('test1234', 12);
+  db.prepare("INSERT INTO users (id, ime, email, geslo_hash) VALUES (10, 'test', 'test@ssv.test', ?)").run(hash);
+  db.prepare("INSERT INTO runs (user_id, ekipa, disciplina, cas_s, datum) VALUES (10, 'Ročni vnos', 'letna', 31, '2026-01-01')").run();
+  await seedDemo(db);
   const user = db.prepare("SELECT * FROM users WHERE email = 'test@ssv.test'").get();
   assert.equal(user.role, 'user'); assert.equal(await bcrypt.compare('test1234', user.geslo_hash), true);
-  assert.equal(db.prepare('SELECT count(*) n FROM runs WHERE user_id = ?').get(user.id).n, 60);
+  const stats = db.prepare('SELECT count(*) n, count(DISTINCT ekipa) teams, count(DISTINCT disciplina) discs, count(DISTINCT cas_s) times FROM runs WHERE user_id = ?').get(user.id);
+  assert.equal(stats.n, 97);
+  assert.equal(stats.teams, 9);
+  assert.equal(stats.discs, 2);
+  assert.ok(stats.times > 70);
+  assert.equal(db.prepare('SELECT ekipa FROM runs WHERE id = 1').get().ekipa, 'Ročni vnos');
+  db.prepare('DELETE FROM runs WHERE id > 1').run();
   const before = db.prepare('SELECT * FROM users ORDER BY id').all(); await seedDemo(db);
   assert.deepEqual(db.prepare('SELECT * FROM users ORDER BY id').all(), before);
-  assert.equal(db.prepare('SELECT count(*) n FROM runs').get().n, 60); db.close();
+  assert.equal(db.prepare('SELECT count(*) n FROM runs').get().n, 1); db.close();
 }));
 
 test('preview refuses to use demo account as bootstrap admin', async () => withEnv({SSV_PREVIEW_FIXTURES:'1', SSV_BOOTSTRAP_ADMIN:'1', ADMIN_EMAIL:'TEST@ssv.test', ADMIN_PASSWORD:'private-password'}, async () => {

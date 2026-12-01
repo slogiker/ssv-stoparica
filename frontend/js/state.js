@@ -28,7 +28,7 @@ let soundPlaying = false;
 const DEFAULT_PRIPRAVA_PAUSE = 2.5;
 function normalizePripravaPause(value) {
   if (value === null || String(value).trim() === '' || !Number.isFinite(Number(value))) return DEFAULT_PRIPRAVA_PAUSE;
-  return Math.round(Math.max(0, Math.min(60, Number(value))) * 10) / 10;
+  return Math.round(Math.max(0, Math.min(180, Number(value))) * 10) / 10;
 }
 let pripravaPauseSeconds = normalizePripravaPause(localStorage.getItem('ssv_priprava_pause'));
 let pripravaOn = localStorage.getItem('ssv_priprava') === '1';

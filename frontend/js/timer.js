@@ -177,14 +177,27 @@ function tickPriprava() {
     _pripravaRaf = null;
     previewPrepCue('end');
     vibrate([80, 60, 120]);
+    const pauseMs = pripravaPauseSeconds * 1000;
+    if (pauseMs === 0) {
+      startSoundPhase();
+      return;
+    }
     document.getElementById('timerLabel').textContent = 'PREMOR...';
-    document.getElementById('timerMain').textContent = '00:00';
-    document.getElementById('timerDec').textContent = '';
-    document.getElementById('lsTimer').textContent = '00:00';
+    const deadline = Date.now() + pauseMs;
+    const updatePauseDisplay = () => {
+      const secs = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      const text = `${String(Math.floor(secs / 60)).padStart(2, '0')}:${String(secs % 60).padStart(2, '0')}`;
+      document.getElementById('timerMain').textContent = text;
+      document.getElementById('lsTimer').textContent = text;
+      if (secs > 0) _pripravaRaf = requestAnimationFrame(updatePauseDisplay);
+    };
     _pripravaPauseTimeout = setTimeout(() => {
+      if (_pripravaRaf != null) cancelAnimationFrame(_pripravaRaf);
+      _pripravaRaf = null;
       _pripravaPauseTimeout = null;
       startSoundPhase();
-    }, pripravaPauseSeconds * 1000);
+    }, pauseMs);
+    updatePauseDisplay();
     return;
   }
   // TODO: Dodaj številčni vnos (number input) za izbiro sekunde začetka odštevanja (npr. pri kateri sekundi se začne odštevati namesto fiksno 5)

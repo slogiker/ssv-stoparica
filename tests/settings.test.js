@@ -16,7 +16,9 @@ test('pause defaults to existing 2.5 seconds and persists bounded values', () =>
   assert.equal(a.store.ssv_priprava_pause, '8');
   assert.equal(app(a.store).run('pripravaPauseSeconds'), 8);
   a.run('setPripravaPause(1000)');
-  assert.equal(a.run('pripravaPauseSeconds'), 60);
+  assert.equal(a.run('pripravaPauseSeconds'), 180);
+  a.run('setPripravaPause(0)');
+  assert.equal(app(a.store).run('pripravaPauseSeconds'), 0);
   assert.equal(app({ssv_priprava_pause:'bad'}).run('pripravaPauseSeconds'), 2.5);
 });
 
@@ -25,6 +27,15 @@ test('preparation completion schedules chosen pause and uses distinct cue', () =
   a.run(`setPripravaPause(7); _pripravaEnd = Date.now() - 1; var delay; var cue; setTimeout = (fn, ms) => { delay = ms; return 1; }; playLoudPrepTone = (f, d) => { cue = [f,d]; }; tickPriprava()`);
   assert.equal(a.run('delay'), 7000);
   assert.equal(a.run('cue[0]'), 550);
+  assert.equal(a.elements.timerMain.textContent, '00:07');
+  assert.equal(a.elements.lsTimer.textContent, '00:07');
+});
+
+test('zero pause starts the signal without scheduling a wait', () => {
+  const a = app();
+  a.run('setPripravaPause(0); _pripravaEnd = Date.now() - 1; var starts = 0; startSoundPhase = () => starts++; tickPriprava()');
+  assert.equal(a.run('starts'), 1);
+  assert.equal(a.run('_pripravaPauseTimeout'), null);
 });
 
 test('preview offers distinct preparation cues without starting timer', () => {

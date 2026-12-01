@@ -35,16 +35,25 @@ async function seedDemo(db) {
 }
 
 function seedPreviewRuns(db, userId) {
-  const teams = ['Člani A', 'Člani B', 'Članice A', 'Mladinci'];
-  const counts = db.prepare('SELECT COUNT(*) AS count FROM runs WHERE user_id = ?');
+  const teams = ['Člani A', 'Člani B', 'Članice A', 'Članice B', 'Mladinci', 'Mladinke', 'Veterani', 'PGD Šentjur'];
+  const daysAgo = [0, 1, 2, 4, 6, 9, 14, 21, 29, 65, 180, 400];
+  // Mark the batch independently of run rows: deletions in the preview stay deleted.
+  db.exec('CREATE TABLE IF NOT EXISTS preview_fixture_batches (user_id INTEGER NOT NULL, batch TEXT NOT NULL, PRIMARY KEY (user_id, batch))');
+  const mark = db.prepare('INSERT OR IGNORE INTO preview_fixture_batches (user_id, batch) VALUES (?, ?)');
   const insert = db.prepare('INSERT INTO runs (user_id, ekipa, disciplina, cas_s, datum) VALUES (?, ?, ?, ?, ?)');
   db.transaction(() => {
-    if (counts.get(userId).count) return;
+    if (!mark.run(userId, 'history-filter-demo-v2').changes) return;
     const now = Date.now();
-    for (let i = 0; i < 60; i++) {
-      const date = new Date(now - i * 18 * 3600000).toISOString();
-      insert.run(userId, teams[i % teams.length], i % 3 === 0 ? 'letna' : 'zimska', 26 + ((i * 197) % 1331) / 100, date);
-    }
+    daysAgo.forEach((days, dayIndex) => {
+      const date = new Date(now);
+      date.setDate(date.getDate() - days);
+      teams.forEach((team, teamIndex) => {
+        const index = dayIndex * teams.length + teamIndex;
+        const isSummer = (dayIndex + teamIndex) % 2 === 0;
+        const time = (isSummer ? 34 : 24) + ((index * 197) % 1709) / 100;
+        insert.run(userId, team, isSummer ? 'letna' : 'zimska', time, date.toISOString());
+      });
+    });
   })();
 }
 

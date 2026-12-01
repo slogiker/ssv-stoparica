@@ -146,8 +146,15 @@ function toggleTts() {
 function setPripravaPause(value) {
   pripravaPauseSeconds = normalizePripravaPause(value);
   localStorage.setItem('ssv_priprava_pause', pripravaPauseSeconds);
+  updatePripravaPauseUI();
+}
+
+function updatePripravaPauseUI() {
   const input = document.getElementById('pripravaPause');
   if (input) input.value = pripravaPauseSeconds;
+  document.querySelectorAll('[data-pause]').forEach(button => {
+    button.setAttribute('aria-pressed', Number(button.dataset.pause) === pripravaPauseSeconds);
+  });
 }
 
 function togglePriprava() {
@@ -182,8 +189,7 @@ function togglePwd(id, btn) {
 function openSettings() {
   const panel = document.getElementById('settingsPanel');
   if (panel) panel.classList.add('open');
-  const pause = document.getElementById('pripravaPause');
-  if (pause) pause.value = pripravaPauseSeconds;
+  updatePripravaPauseUI();
 }
 function closeSettings() {
   const panel = document.getElementById('settingsPanel');
