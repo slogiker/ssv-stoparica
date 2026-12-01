@@ -230,15 +230,26 @@ function logDiagnosticInfo() {
 }
 
 async function bleGattConnect(svc, chr) {
-  console.log('BLE: Connecting to GATT server on device:', bleDevice.name);
-  bleServer = await bleDevice.gatt.connect();
-  console.log('BLE: GATT server connected. Retrieving service:', svc);
-  const service = await bleServer.getPrimaryService(svc);
-  console.log('BLE: Service retrieved. Retrieving characteristic:', chr);
-  bleChar = await service.getCharacteristic(chr);
-  console.log('BLE: Characteristic retrieved. Subscribing to notifications...');
-  await bleChar.startNotifications();
-  bleChar.addEventListener('characteristicvaluechanged', onBleVal);
+  const device = bleDevice;
+  let server, characteristic;
+  try {
+    console.log('BLE: Connecting to GATT server on device:', device.name);
+    server = await device.gatt.connect();
+    const service = await server.getPrimaryService(svc);
+    characteristic = await service.getCharacteristic(chr);
+    await characteristic.startNotifications();
+    if (device !== bleDevice || !server.connected) throw new Error('BLE connection was interrupted');
+    characteristic.addEventListener('characteristicvaluechanged', onBleVal);
+  } catch (error) {
+    if (device.gatt?.connected) {
+      device.removeEventListener('gattserverdisconnected', onDisconn);
+      device.gatt.disconnect();
+      if (device === bleDevice) device.addEventListener('gattserverdisconnected', onDisconn);
+    }
+    throw error;
+  }
+  bleServer = server;
+  bleChar = characteristic;
   console.log('BLE: Successfully subscribed to notifications.');
   logDiagnosticInfo();
   localStorage.setItem('ssv_svc', svc);
