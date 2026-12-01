@@ -97,8 +97,9 @@ function historySheets(rows) {
             const headers = {'Authorization': 'Bearer ' + token.access_token, 'Content-Type': 'application/json'};
             const created = await fetch('https://sheets.googleapis.com/v4/spreadsheets', {method:'POST', headers, body:JSON.stringify({properties:{title:'SSV rezultati'}})});
             if (!created.ok) throw new Error('Ustvarjanje ni uspelo.');
-            id = (await created.json()).spreadsheetId;
-            if (!id || !/^[a-zA-Z0-9_-]+$/.test(id)) throw new Error('Neveljaven odgovor Googla.');
+            const candidate = (await created.json()).spreadsheetId;
+            if (typeof candidate !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(candidate)) throw new Error('Neveljaven odgovor Googla.');
+            id = candidate;
             const updated = await fetch('https://sheets.googleapis.com/v4/spreadsheets/' + id + '/values:batchUpdate', {method:'POST', headers, body:JSON.stringify({valueInputOption:'RAW',data:[{range:'A1',values:[historyExportHeaders,...rows]}]})});
             if (!updated.ok) throw new Error('Vpis podatkov ni uspel.');
             popup.location.href = 'https://docs.google.com/spreadsheets/d/' + id + '/edit';
@@ -117,7 +118,7 @@ function historySheets(rows) {
   box.hidden = false;
   area.focus(); area.select();
   if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).catch(() => {});
-  window.open('https://docs.google.com/spreadsheets/u/0/', '_blank', 'noopener');
+  window.open('https://sheets.google.com/create', '_blank', 'noopener');
 }
 function historyExport(format) {
   const rows = historyExportRows();

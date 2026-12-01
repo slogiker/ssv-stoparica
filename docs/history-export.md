@@ -4,7 +4,7 @@ Izvoz uporablja trenutno filtrirane in razvrščene rezultate, ne le označenih 
 
 ## Google Preglednice
 
-Brez konfiguracije gumb odpre Google Preglednice in poskusi kopirati filtrirane vrstice v odložišče. Ustvarite prazno preglednico in prilepite v A1. Če brskalnik prepreči kopiranje, ročno kopirajte označeno besedilo v prikazanem polju. Pojavna okna morajo biti dovoljena.
+Brez konfiguracije gumb odpre novo Google Preglednico in poskusi kopirati filtrirane vrstice v odložišče. V novi preglednici prilepite v A1. Če brskalnik prepreči kopiranje, ročno kopirajte označeno besedilo v prikazanem polju. Če je pojavno okno blokirano, uporabite prikazano povezavo.
 
 Za samodejno ustvarjanje nastavite `content` meta oznake `google-client-id` v `frontend/history.html` na ID spletnega odjemalca OAuth. V Google Cloud omogočite Google Sheets API, konfigurirajte OAuth consent screen in odobrene JavaScript origins za dejanski izvor spletne strani. V brskalnik ne dodajajte odjemalčeve skrivnosti. Google Identity Services se naloži s strežnika Google; če ni na voljo, se uporabi ročni način. Po uporabnikovem kliku sledi Googlovo dovoljenje za obseg `drive.file`. Nato aplikacija ustvari preglednico in vanjo vpiše podatke kot RAW (besedilo ni formula) ter jo odpre. Če vpis ne uspe po ustvarjanju, se odpre prazna preglednica in prikaže opozorilo. Ta postopek zahteva internet in Google račun.
 

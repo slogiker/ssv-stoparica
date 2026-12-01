@@ -2,13 +2,14 @@
 
 // ── BROWSER & LIFECYCLE LISTENERS ──
 window.addEventListener('pagehide', () => {
-  if (_audioEl) { _audioEl.pause(); _audioEl = null; }
+  disposeStartAudio();
   if (_pripravaRaf) { cancelAnimationFrame(_pripravaRaf); _pripravaRaf = null; }
   if (_pripravaPauseTimeout) { clearTimeout(_pripravaPauseTimeout); _pripravaPauseTimeout = null; }
   if ('speechSynthesis' in window) { try { window.speechSynthesis.cancel(); } catch (e) { } }
 });
 
 document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState === 'visible' && !isRunning && !soundPlaying) refreshStartPresets();
   if (document.visibilityState === 'visible' && isRunning) {
     if (typeof requestWakeLock === 'function') await requestWakeLock();
   }
@@ -26,6 +27,7 @@ window.addEventListener('online', () => {
 
 // ── INITIALIZATION ──
 function initApp() {
+  refreshStartPresets();
   // Show browser warning if Web Bluetooth not available and not dismissed this session
   if (!navigator.bluetooth && sessionStorage.getItem('ssv_bwarn') !== '1') {
     const modal = document.getElementById('browserWarnModal');

@@ -17,7 +17,7 @@ console.log('history export tests passed');
   ctx.navigator = {clipboard:{writeText: text => {copied=text; return Promise.resolve();}}};
   ctx.window.open = url => { destination=url; };
   ctx.historySheets(rows);
-  assert.equal(destination,'https://docs.google.com/spreadsheets/u/0/');
+  assert.equal(destination,'https://sheets.google.com/create');
   assert.match(copied,/Četa/);
   const calls = [], popup = {location:{},close(){}};
   ctx.document.querySelector = () => ({content:'client-id'});

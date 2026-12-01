@@ -8,6 +8,39 @@ function tick() {
 
 // ── AUDIO CONTEXT & UNLOCK (Web Audio API & HTML5 Audio) ──
 let _audioCtx = null;
+let _startPreset = null;
+let _audioRoute = null;
+let _audioFallback = null;
+let _startAudioActive = false;
+const _serverPresets = Object.create(null);
+let _presetRequest = null;
+
+function refreshStartPresets() {
+  if (typeof AudioPresetRenderer === 'undefined' || _presetRequest) return _presetRequest;
+  _presetRequest = Promise.all(['zimska', 'letna'].map(async name => {
+    try {
+      const response = await fetch('/api/audio-presets/' + name, { cache: 'no-store' });
+      if (!response.ok) return;
+      const { preset } = await response.json();
+      if (AudioPresetRenderer.valid(preset)) _serverPresets[name] = Object.freeze(preset);
+    } catch { /* Retain the last valid preset, or the original sound. */ }
+  })).finally(() => { _presetRequest = null; });
+  return _presetRequest;
+}
+
+function disposeStartAudio() {
+  if (_audioFallback !== null) clearTimeout(_audioFallback);
+  _audioFallback = null;
+  const element = _audioEl;
+  _audioEl = null;
+  _startAudioActive = false;
+  if (element) {
+    element.onended = element.onerror = null;
+    element.pause();
+  }
+  if (_audioRoute) _audioRoute.dispose();
+  _audioRoute = null;
+}
 function getAudioContext() {
   if (!_audioCtx) {
     const AudioContextClass = window.AudioContext || window.webkitAudioContext;
@@ -25,17 +58,16 @@ function unlockAudio() {
 
   if (soundOn) {
     try {
-      if (!_audioEl) {
-        _audioEl = new Audio(discipline === 'zimska' ? AUDIO_ZIMSKA : AUDIO_LETNA);
-      } else {
-        _audioEl.src = discipline === 'zimska' ? AUDIO_ZIMSKA : AUDIO_LETNA;
-      }
-      _audioEl.load();
-      const p = _audioEl.play();
+      disposeStartAudio();
+      const element = _audioEl = new Audio(discipline === 'zimska' ? AUDIO_ZIMSKA : AUDIO_LETNA);
+      element.muted = true;
+      element.load();
+      const p = element.play();
       if (p && typeof p.then === 'function') {
         p.then(() => {
-          _audioEl.pause();
-          _audioEl.currentTime = 0;
+          if (_audioEl !== element || _startAudioActive) return;
+          element.pause();
+          element.currentTime = 0;
         }).catch(() => { });
       }
     } catch (e) { }
@@ -113,10 +145,7 @@ function playBeep(freq = 880, dur = 0.7) {
 // Cancel audio/priprava phase and return to idle.
 function cancelAudio() {
   _audioStarted = true; // disarm any pending audio callback
-  if (_audioEl) {
-    _audioEl.pause();
-    _audioEl = null;
-  }
+  disposeStartAudio();
   if (_pripravaRaf) { cancelAnimationFrame(_pripravaRaf); _pripravaRaf = null; }
   if (_pripravaPauseTimeout) { clearTimeout(_pripravaPauseTimeout); _pripravaPauseTimeout = null; }
   _pripravaEnd = null;
@@ -141,10 +170,12 @@ async function handleStart() {
 
   if (!bleChar && typeof showBleConfirm === 'function') {
     const proceed = await showBleConfirm();
-    if (!proceed) return;
+    if (!proceed) { disposeStartAudio(); return; }
     showToast('Brez ESP2 - ustavite ročno');
   }
   lockUI(true);
+  _startPreset = _serverPresets[discipline] || null;
+  refreshStartPresets();
   soundPlaying = true;
   vibrate(80);
   document.getElementById('startBtn').disabled = true;
@@ -281,38 +312,39 @@ function startSoundPhase() {
   console.log('STOPWATCH: Starting preparation phase (sound=' + soundOn + ', discipline=' + discipline + ')...');
   document.getElementById('timerLabel').textContent = 'PRIPRAVA...';
   if (soundOn) {
-    if (!_audioEl) {
-      _audioEl = new Audio(discipline === 'zimska' ? AUDIO_ZIMSKA : AUDIO_LETNA);
-    } else {
-      _audioEl.src = discipline === 'zimska' ? AUDIO_ZIMSKA : AUDIO_LETNA;
+    if (!_audioEl) _audioEl = new Audio(discipline === 'zimska' ? AUDIO_ZIMSKA : AUDIO_LETNA);
+    const element = _audioEl;
+    _startAudioActive = true;
+    element.muted = false;
+    const sliderVolume = parseFloat(document.getElementById('volSlider')?.value) / 100;
+    const volume = Number.isFinite(sliderVolume) ? Math.max(0, Math.min(1, sliderVolume)) : 1;
+    const preset = _startPreset;
+    if (preset && (preset.semitones !== 0 || preset.filter !== 'none' || preset.gain !== 1)) {
+      try {
+        const ctx = getAudioContext();
+        if (ctx?.state === 'running') _audioRoute = AudioPresetRenderer.create(ctx, element, preset, volume);
+      } catch (error) { console.warn('Using unmodified start sound:', error); }
     }
-    const slider = document.getElementById('volSlider');
-    _audioEl.volume = slider ? (parseFloat(slider.value) / 100) : 1.0;
-    _audioEl.currentTime = 0;
+    element.volume = _audioRoute ? 1 : volume;
+    element.currentTime = 0;
     _audioStarted = false;
 
-    function _onceStart() {
-      if (!_audioStarted) {
-        _audioStarted = true;
-        startTimerActual();
-      }
+    function finish() {
+      if (_audioEl !== element || _audioStarted) return;
+      _audioStarted = true;
+      disposeStartAudio();
+      startTimerActual();
     }
 
-    _audioEl.onended = _onceStart;
-    _audioEl.onerror = (err) => {
-      console.warn('Audio element playback error, falling back to WebAudio tone:', err);
+    function fallback(error) {
+      if (_audioEl !== element || _audioFallback !== null) return;
+      console.warn('Start audio failed, using fallback tone:', error);
       playLoudPrepTone(900, 0.7);
-      setTimeout(_onceStart, 800);
-    };
-
-    const p = _audioEl.play();
-    if (p !== undefined) {
-      p.catch((err) => {
-        console.warn('Audio play() failed/blocked, falling back to WebAudio tone:', err);
-        playLoudPrepTone(900, 0.7);
-        setTimeout(_onceStart, 800);
-      });
+      _audioFallback = setTimeout(finish, 800);
     }
+    element.onended = finish;
+    element.onerror = fallback;
+    try { element.play()?.catch(fallback); } catch (error) { fallback(error); }
   } else {
     startTimerActual();
   }
@@ -366,7 +398,7 @@ function handleReset() {
   isRunning = false;
   elapsed = 0;
   soundPlaying = false;
-  _audioEl = null;
+  disposeStartAudio();
   _audioStarted = true;
   _pripravaRaf = null;
   _pripravaEnd = null;

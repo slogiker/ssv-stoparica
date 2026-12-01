@@ -33,5 +33,8 @@ test('public read, DB-backed admin writes, conflict and revision history', async
   const history=await fetch(url+'/history',{headers:{Authorization:`Bearer ${token(admin)}`}}); assert.equal(history.status,200); assert.equal((await history.json()).length,2);
   db.prepare('UPDATE users SET role=? WHERE id=?').run('user',admin);
   assert.equal((await request('PUT',token(admin),body))[0],403);
+  db.prepare('DELETE FROM users WHERE id = ?').run(admin);
+  assert.equal((await request())[0],200);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM audio_preset_versions WHERE user_id IS NOT NULL').get().n,0);
  } finally { await new Promise(resolve=>server.close(resolve)); db.close(); fs.rmSync(dir,{recursive:true,force:true}); }
 });

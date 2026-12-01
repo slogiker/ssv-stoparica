@@ -6,7 +6,7 @@ const { DEFAULT, validate } = require('../audio-preset');
 const router = express.Router();
 db.exec(`CREATE TABLE IF NOT EXISTS audio_preset_versions (
  id INTEGER PRIMARY KEY AUTOINCREMENT, discipline TEXT NOT NULL CHECK(discipline IN ('letna','zimska')),
- preset TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, user_id INTEGER REFERENCES users(id)
+ preset TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, user_id INTEGER REFERENCES users(id) ON DELETE SET NULL
 )`);
 const validDiscipline = d => d === 'letna' || d === 'zimska';
 const latest = db.prepare('SELECT id, preset FROM audio_preset_versions WHERE discipline = ? ORDER BY id DESC LIMIT 1');
