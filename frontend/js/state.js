@@ -25,6 +25,12 @@ let _bleConfirmResolve = null;
 
 // Audio and Preparation state
 let soundPlaying = false;
+const DEFAULT_PRIPRAVA_PAUSE = 2.5;
+function normalizePripravaPause(value) {
+  if (value === null || String(value).trim() === '' || !Number.isFinite(Number(value))) return DEFAULT_PRIPRAVA_PAUSE;
+  return Math.round(Math.max(0, Math.min(60, Number(value))) * 10) / 10;
+}
+let pripravaPauseSeconds = normalizePripravaPause(localStorage.getItem('ssv_priprava_pause'));
 let pripravaOn = localStorage.getItem('ssv_priprava') === '1';
 let _pripravaRaf = null;
 let _pripravaEnd = null;

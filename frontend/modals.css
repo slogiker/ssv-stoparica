@@ -216,3 +216,9 @@
   background:none;border:none;color:var(--muted);font-size:18px;cursor:pointer;padding:4px;line-height:1;
 }
 
+
+/* Settings grouping and compact preview controls */
+.settings-group { margin:18px 0 0; color:var(--acc); font:600 11px var(--font-mono); letter-spacing:.12em; text-transform:uppercase; }
+.setting-column { flex-direction:column; align-items:stretch; gap:6px; }
+.cue-previews { display:flex; flex-wrap:wrap; gap:8px; }
+.cue-previews .setting-select { flex:1 1 115px; min-height:40px; }

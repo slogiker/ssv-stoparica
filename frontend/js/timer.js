@@ -95,6 +95,13 @@ function playLoudPrepTone(freq = 880, dur = 0.7) {
   }
 }
 
+// The same cues are used in settings previews and during preparation.
+function previewPrepCue(phase) {
+  if (!soundOn) { if (typeof showToast === 'function') showToast('Najprej vklopite zvok'); return; }
+  if (phase === 'begin') playLoudPrepTone(880, 0.7);
+  if (phase === 'end') playLoudPrepTone(550, 0.4);
+}
+
 function playPrepTone(freq = 880, dur = 0.7) {
   playLoudPrepTone(freq, dur);
 }
@@ -147,7 +154,7 @@ async function handleStart() {
 
   if (pripravaOn) {
     const totalMs = (discipline === 'letna' ? 180 : 60) * 1000;
-    playLoudPrepTone(880, 0.7);
+    previewPrepCue('begin');
     document.getElementById('timerLabel').textContent = 'PRIPRAVA ORODJA';
     _pripravaEnd = Date.now() + totalMs;
     lastSpokenSec = null;
@@ -168,7 +175,7 @@ function tickPriprava() {
   document.getElementById('lsTimer').textContent = mm + ':' + ss;
   if (remaining <= 0) {
     _pripravaRaf = null;
-    playLoudPrepTone(880, 0.7);
+    previewPrepCue('end');
     vibrate([80, 60, 120]);
     document.getElementById('timerLabel').textContent = 'PREMOR...';
     document.getElementById('timerMain').textContent = '00:00';
@@ -177,7 +184,7 @@ function tickPriprava() {
     _pripravaPauseTimeout = setTimeout(() => {
       _pripravaPauseTimeout = null;
       startSoundPhase();
-    }, 2500);
+    }, pripravaPauseSeconds * 1000);
     return;
   }
   // TODO: Dodaj številčni vnos (number input) za izbiro sekunde začetka odštevanja (npr. pri kateri sekundi se začne odštevati namesto fiksno 5)

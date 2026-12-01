@@ -143,6 +143,13 @@ function toggleTts() {
   }
 }
 
+function setPripravaPause(value) {
+  pripravaPauseSeconds = normalizePripravaPause(value);
+  localStorage.setItem('ssv_priprava_pause', pripravaPauseSeconds);
+  const input = document.getElementById('pripravaPause');
+  if (input) input.value = pripravaPauseSeconds;
+}
+
 function togglePriprava() {
   pripravaOn = !pripravaOn;
   localStorage.setItem('ssv_priprava', pripravaOn ? '1' : '0');
@@ -175,6 +182,8 @@ function togglePwd(id, btn) {
 function openSettings() {
   const panel = document.getElementById('settingsPanel');
   if (panel) panel.classList.add('open');
+  const pause = document.getElementById('pripravaPause');
+  if (pause) pause.value = pripravaPauseSeconds;
 }
 function closeSettings() {
   const panel = document.getElementById('settingsPanel');
