@@ -51,7 +51,7 @@ router.get('/', (req, res) => {
 // POST /api/runs
 // Body: { ekipa, disciplina, cas_s }
 router.post('/', (req, res) => {
-  const { ekipa, disciplina, cas_s } = req.body;
+  const { ekipa, disciplina, cas_s, request_id } = req.body;
   if (typeof cas_s !== 'number' || !Number.isFinite(cas_s) || cas_s <= 0 || cas_s > 86400) {
     return res.status(400).json({ napaka: 'Neveljaven čas.' });
   }
@@ -61,12 +61,21 @@ router.post('/', (req, res) => {
   if (ekipa && (typeof ekipa !== 'string' || ekipa.length > 50)) {
     return res.status(400).json({ napaka: 'Ime ekipe je predolgo (največ 50 znakov).' });
   }
+  if (request_id !== undefined && (typeof request_id !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(request_id))) {
+    return res.status(400).json({ napaka: 'Neveljaven ID zahtevka.' });
+  }
   try {
     const result = db.prepare(
-      'INSERT INTO runs (user_id, ekipa, disciplina, cas_s) VALUES (?, ?, ?, ?)'
-    ).run(req.user.id, ekipa || null, disciplina || null, cas_s);
-    const run = db.prepare('SELECT * FROM runs WHERE id = ?').get(result.lastInsertRowid);
-    res.status(201).json(run);
+      'INSERT INTO runs (user_id, ekipa, disciplina, cas_s, request_id) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING'
+    ).run(req.user.id, ekipa || null, disciplina || null, cas_s, request_id || null);
+    const run = result.changes
+      ? db.prepare('SELECT * FROM runs WHERE id = ?').get(result.lastInsertRowid)
+      : db.prepare('SELECT * FROM runs WHERE user_id = ? AND request_id = ?').get(req.user.id, request_id);
+    if (!run) throw new Error('Run insert failed');
+    if (run.ekipa !== (ekipa || null) || run.disciplina !== (disciplina || null) || run.cas_s !== cas_s) {
+      return res.status(409).json({ napaka: 'ID zahtevka je že uporabljen za drug rezultat.' });
+    }
+    res.status(result.changes ? 201 : 200).json(run);
   } catch (e) {
     res.status(500).json({ napaka: 'Napaka pri shranjevanju rezultata.' });
   }

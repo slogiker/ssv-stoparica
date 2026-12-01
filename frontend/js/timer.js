@@ -386,18 +386,24 @@ function saveRun() {
   };
 
   if (authToken) {
+    const token = authToken;
+    const ownerId = offlineOwner(token);
     const cas_s = parseFloat((elapsed / 1000).toFixed(3));
-    apiPost('/runs', { ekipa, disciplina: discipline, cas_s })
-      .then(run => { entry.id = run.id || entry.id; })
-      .catch(() => {
-        const qRaw = typeof safeStorage !== 'undefined' ? safeStorage.local.get('ssv_offline_queue') : localStorage.getItem('ssv_offline_queue');
-        const q = JSON.parse(qRaw || '[]');
-        q.push({ ekipa, disciplina: discipline, cas_s, _localId: entry.id });
-        if (typeof safeStorage !== 'undefined') safeStorage.local.set('ssv_offline_queue', JSON.stringify(q));
-        else localStorage.setItem('ssv_offline_queue', JSON.stringify(q));
-        showToast('Ni povezave - vnos shranjen lokalno.');
-        scheduleFlushOfflineQueue(5000);
-      });
+    // Capture all values before any asynchronous retry or account change.
+    const requestId = globalThis.crypto && typeof globalThis.crypto.randomUUID === 'function' ? globalThis.crypto.randomUUID() : null;
+    const item = { ownerId, requestId, ekipa, disciplina: discipline, cas_s, _localId: entry.id };
+    if (ownerId && requestId) {
+      apiPost('/runs', { ekipa: item.ekipa, disciplina: item.disciplina, cas_s, request_id: item.requestId }, token)
+        .then(run => { entry.id = run.id || entry.id; })
+        .catch(() => {
+          if (enqueueOfflineRun(item)) {
+            showToast('Ni povezave - vnos shranjen lokalno.');
+            scheduleFlushOfflineQueue(5000);
+          } else showToast('Lokalne čakalne vrste ni mogoče prebrati.');
+        });
+    } else {
+      showToast('Rezultata ni mogoče varno sinhronizirati; ostane lokalno.');
+    }
   }
 
   history.unshift(entry);
