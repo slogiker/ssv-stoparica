@@ -8,18 +8,18 @@ function tick() {
 
 // ── AUDIO CONTEXT & UNLOCK (Web Audio API & HTML5 Audio) ──
 let _audioCtx = null;
-let _startPreset = null;
-let _audioRoute = null;
+let _pausePresets = null;
+let _pauseVoice = null;
 let _audioFallback = null;
 let _startAudioActive = false;
 const _serverPresets = Object.create(null);
 let _presetRequest = null;
 
-function refreshStartPresets() {
+function refreshPausePresets() {
   if (typeof AudioPresetRenderer === 'undefined' || _presetRequest) return _presetRequest;
-  _presetRequest = Promise.all(['zimska', 'letna'].map(async name => {
+  _presetRequest = Promise.all(['begin', 'end'].map(async name => {
     try {
-      const response = await fetch('/api/audio-presets/' + name, { cache: 'no-store' });
+      const response = await fetch('/api/pause-cues/' + name, { cache: 'no-store' });
       if (!response.ok) return;
       const { preset } = await response.json();
       if (AudioPresetRenderer.valid(preset)) _serverPresets[name] = Object.freeze(preset);
@@ -38,8 +38,8 @@ function disposeStartAudio() {
     element.onended = element.onerror = null;
     element.pause();
   }
-  if (_audioRoute) _audioRoute.dispose();
-  _audioRoute = null;
+  if (_pauseVoice) _pauseVoice.dispose();
+  _pauseVoice = null;
 }
 function getAudioContext() {
   if (!_audioCtx) {
@@ -134,6 +134,21 @@ function previewPrepCue(phase) {
   if (phase === 'end') playLoudPrepTone(550, 0.4);
 }
 
+function playPauseCue(phase, preview = false) {
+  if (!soundOn || typeof AudioPresetRenderer === 'undefined') return 0;
+  try {
+    const ctx = getAudioContext();
+    if (!ctx) return 0;
+    const level = Number(document.getElementById('volSlider')?.value ?? 100) / 100;
+    const volume = Number.isFinite(level) ? Math.min(1, Math.max(0, level)) : 1;
+    const preset = (preview ? _serverPresets : _pausePresets)?.[phase] || AudioPresetRenderer.defaults[phase];
+    if (!volume || !preset?.gain) return 0;
+    if (_pauseVoice) _pauseVoice.dispose();
+    _pauseVoice = AudioPresetRenderer.create(ctx, preset, volume);
+    return _pauseVoice.duration;
+  } catch (error) { console.warn('Zvok premora ni na voljo:', error); return 0; }
+}
+
 function playPrepTone(freq = 880, dur = 0.7) {
   playLoudPrepTone(freq, dur);
 }
@@ -174,8 +189,8 @@ async function handleStart() {
     showToast('Brez ESP2 - ustavite ročno');
   }
   lockUI(true);
-  _startPreset = _serverPresets[discipline] || null;
-  refreshStartPresets();
+  _pausePresets = { ..._serverPresets };
+  refreshPausePresets();
   soundPlaying = true;
   vibrate(80);
   document.getElementById('startBtn').disabled = true;
@@ -206,13 +221,13 @@ function tickPriprava() {
   document.getElementById('lsTimer').textContent = mm + ':' + ss;
   if (remaining <= 0) {
     _pripravaRaf = null;
-    previewPrepCue('end');
     vibrate([80, 60, 120]);
     const pauseMs = pripravaPauseSeconds * 1000;
     if (pauseMs === 0) {
       startSoundPhase();
       return;
     }
+    playPauseCue('begin');
     document.getElementById('timerLabel').textContent = 'PREMOR...';
     const deadline = Date.now() + pauseMs;
     const updatePauseDisplay = () => {
@@ -226,7 +241,11 @@ function tickPriprava() {
       if (_pripravaRaf != null) cancelAnimationFrame(_pripravaRaf);
       _pripravaRaf = null;
       _pripravaPauseTimeout = null;
-      startSoundPhase();
+      const cueMs = playPauseCue('end');
+      if (cueMs > 0) {
+        document.getElementById('timerLabel').textContent = 'KONEC PREMORA';
+        _pripravaPauseTimeout = setTimeout(() => { _pripravaPauseTimeout = null; startSoundPhase(); }, cueMs);
+      } else startSoundPhase();
     }, pauseMs);
     updatePauseDisplay();
     return;
@@ -318,14 +337,7 @@ function startSoundPhase() {
     element.muted = false;
     const sliderVolume = parseFloat(document.getElementById('volSlider')?.value) / 100;
     const volume = Number.isFinite(sliderVolume) ? Math.max(0, Math.min(1, sliderVolume)) : 1;
-    const preset = _startPreset;
-    if (preset && (preset.semitones !== 0 || preset.filter !== 'none' || preset.gain !== 1)) {
-      try {
-        const ctx = getAudioContext();
-        if (ctx?.state === 'running') _audioRoute = AudioPresetRenderer.create(ctx, element, preset, volume);
-      } catch (error) { console.warn('Using unmodified start sound:', error); }
-    }
-    element.volume = _audioRoute ? 1 : volume;
+    element.volume = volume;
     element.currentTime = 0;
     _audioStarted = false;
 

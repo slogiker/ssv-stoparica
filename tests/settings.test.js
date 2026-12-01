@@ -24,9 +24,9 @@ test('pause defaults to existing 2.5 seconds and persists bounded values', () =>
 
 test('preparation completion schedules chosen pause and uses distinct cue', () => {
   const a = app();
-  a.run(`setPripravaPause(7); _pripravaEnd = Date.now() - 1; var delay; var cue; setTimeout = (fn, ms) => { delay = ms; return 1; }; playLoudPrepTone = (f, d) => { cue = [f,d]; }; tickPriprava()`);
+  a.run(`setPripravaPause(7); _pripravaEnd = Date.now() - 1; var delay; var cue; setTimeout = (fn, ms) => { delay = ms; return 1; }; playPauseCue = phase => { cue = phase; return 0; }; tickPriprava()`);
   assert.equal(a.run('delay'), 7000);
-  assert.equal(a.run('cue[0]'), 550);
+  assert.equal(a.run('cue'), 'begin');
   assert.equal(a.elements.timerMain.textContent, '00:07');
   assert.equal(a.elements.lsTimer.textContent, '00:07');
 });

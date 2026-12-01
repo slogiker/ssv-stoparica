@@ -1,14 +1,18 @@
 <!doctype html>
-<html lang="sl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Zvočni laboratorij</title><link rel="stylesheet" href="sound-lab.css"></head>
-<body><main><h1>Zvočni laboratorij</h1><p>Predogled uporablja izvirna posnetka štarta. Spremembe veljajo šele po potrditvi administratorja.</p>
-<label>Disciplina <select id="discipline"><option value="letna">Letna</option><option value="zimska">Zimska</option></select></label>
-<p id="version"></p><fieldset><legend>Nastavitve</legend>
-<label>Višina (poltoni; spremeni tudi trajanje) <input id="semitones" type="range" min="-12" max="12" step="0.1"><output></output></label>
-<label>Filter <select id="filter"><option value="none">Brez</option><option value="lowpass">Nizkoprepustni</option><option value="highpass">Visokoprepustni</option><option value="bandpass">Pasovni</option></select></label>
-<label>Frekvenca filtra (Hz) <input id="frequency" type="range" min="80" max="12000" step="10"><output></output></label>
-<label>Q filtra <input id="q" type="range" min="0.1" max="8" step="0.1"><output></output></label>
-<label>Ojačenje (0–1) <input id="gain" type="range" min="0" max="1" step="0.01"><output></output></label></fieldset>
-<div class="buttons"><button id="preview-a">A: shranjeno</button><button id="preview-b">B: predogled</button><button id="stop">Ustavi</button><button id="reset">Izvirne nastavitve</button></div>
+<html lang="sl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Piska premora – SSV</title><link rel="stylesheet" href="sound-lab.css"></head>
+<body><main><h1>Piska premora</h1><p>Ločeno nastavi pisk ob začetku in ob koncu premora. Izvirni štartni posnetek se ne spreminja.</p>
+<label>Pisk <select id="phase"><option value="begin">Začetek premora</option><option value="end">Konec premora</option></select></label>
+<p id="version"></p><fieldset><legend>Nastavitve piska</legend>
+<label>Osnovni ton <select id="wave"><option value="sine">Sinus</option><option value="triangle">Trikotni</option><option value="square">Pravokotni</option><option value="sawtooth">Žagasti</option></select></label>
+<label>Frekvenca (Hz) <input id="frequency" type="range" min="100" max="3000" step="1"><output></output></label>
+<label>Drugi ton <select id="overtone"><option value="sine">Sinus</option><option value="triangle">Trikotni</option><option value="square">Pravokotni</option><option value="sawtooth">Žagasti</option></select></label>
+<label>Frekvenčno razmerje tonov <input id="ratio" type="range" min="1" max="3" step="0.01"><output></output></label>
+<label>Delež drugega tona <input id="mix" type="range" min="0" max="1" step="0.01"><output></output></label>
+<label>Trajanje (ms) <input id="duration" type="range" min="80" max="1500" step="10"><output></output></label>
+<label>Čas naraščanja (ms) <input id="attack" type="range" min="0" max="100" step="1"><output></output></label>
+<label>Čas izzvenevanja (ms) <input id="release" type="range" min="10" max="300" step="1"><output></output></label>
+<label>Glasnost <input id="gain" type="range" min="0" max="1" step="0.01"><output></output></label></fieldset>
+<div class="buttons"><button id="preview-a">A: shranjeni pisk</button><button id="preview-b">B: predogled sprememb</button><button id="stop">Ustavi</button><button id="reset">Privzeti pisk</button></div>
 <label>Prejšnje različice <select id="history"><option value="">Izberite različico</option></select></label><button id="restore">Naloži v predogled</button>
-<p><button id="save">OK – shrani za vse</button></p><p id="status" role="status" aria-live="polite"></p><p><a href="/">Nazaj na štoparico</a></p></main>
-<script src="sounds.js"></script><script src="js/audio-preset-renderer.js"></script><script src="sound-lab.js"></script></body></html>
+<p><button id="save" disabled>OK – shrani izbrani pisk za vse</button></p><p id="status" role="status" aria-live="polite"></p><p><a href="/">Nazaj na štoparico</a></p></main>
+<script src="js/audio-preset-renderer.js"></script><script src="sound-lab.js"></script></body></html>

@@ -2,16 +2,16 @@ const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const renderer = require('../frontend/js/audio-preset-renderer');
 const {DEFAULT,validate} = require('../backend/audio-preset');
-test('renderer and server agree on valid values and reject unsafe gain', () => {
- assert.equal(renderer.valid(DEFAULT), true); assert.deepEqual(validate(renderer.defaults), DEFAULT);
- assert.equal(renderer.valid({...DEFAULT,gain:2}),false);
- assert.equal(renderer.valid({...DEFAULT,frequency:NaN}),false);
+test('renderer and server agree on phase defaults and validation', () => {
+ for (const phase of ['begin','end']) { assert.equal(renderer.valid(DEFAULT[phase]),true); assert.deepEqual(validate(renderer.defaults[phase]),DEFAULT[phase]); }
+ assert.equal(renderer.valid({...DEFAULT.begin,gain:2}),false);
+ assert.equal(renderer.valid({...DEFAULT.begin,duration:80,attack:100}),false);
 });
-test('renderer wires rate, filter and bounded output and disconnects', () => {
- const nodes=[]; function node(){const n={connections:[],disconnect(){this.disconnected=true},connect(x){this.connections.push(x)}};nodes.push(n);return n;}
- const ctx={destination:{}, createMediaElementSource:node, createGain(){return Object.assign(node(),{gain:{}})}, createBiquadFilter(){return Object.assign(node(),{frequency:{},Q:{}})}};
- const el={pause(){this.paused=true}};
- const handle=renderer.create(ctx,el,{...DEFAULT,semitones:12,filter:'highpass',frequency:500,q:2,gain:.5},.6);
- assert.equal(el.playbackRate,2); assert.equal(el.preservesPitch,false); assert.equal(nodes[1].gain.value,.3); assert.equal(nodes[2].frequency.value,500); assert.equal(nodes[0].connections[0],nodes[2]);
- handle.dispose(); assert.equal(el.paused,true); assert.ok(nodes.every(n=>n.disconnected));
+test('beep mixes bounded oscillator gains and disconnects', () => {
+ const nodes=[]; function node(){const n={disconnect(){this.disconnected=true},connect(){}};nodes.push(n);return n;}
+ const values=[];
+ const ctx={currentTime:3,destination:{},createGain(){return Object.assign(node(),{gain:{setValueAtTime(v){values.push(v)},linearRampToValueAtTime(v){values.push(v)}}})},createOscillator(){return Object.assign(node(),{frequency:{},start(){},stop(t){this.stopAt=t}})}};
+ const handle=renderer.create(ctx,{...DEFAULT.begin,frequency:600,ratio:2,gain:.5},.6);
+ assert.equal(handle.duration,400); assert.equal(nodes[1].frequency.value,600); assert.equal(nodes[3].frequency.value,1200); assert.equal(nodes[1].stopAt,3.4); assert.equal(Math.max(...values),.3);
+ handle.dispose(); handle.dispose(); assert.ok(nodes.every(n=>n.disconnected));
 });

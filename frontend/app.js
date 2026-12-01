@@ -9,7 +9,7 @@ window.addEventListener('pagehide', () => {
 });
 
 document.addEventListener('visibilitychange', async () => {
-  if (document.visibilityState === 'visible' && !isRunning && !soundPlaying) refreshStartPresets();
+  if (document.visibilityState === 'visible' && !isRunning && !soundPlaying) refreshPausePresets();
   if (document.visibilityState === 'visible' && isRunning) {
     if (typeof requestWakeLock === 'function') await requestWakeLock();
   }
@@ -27,7 +27,7 @@ window.addEventListener('online', () => {
 
 // ── INITIALIZATION ──
 function initApp() {
-  refreshStartPresets();
+  refreshPausePresets();
   // Show browser warning if Web Bluetooth not available and not dismissed this session
   if (!navigator.bluetooth && sessionStorage.getItem('ssv_bwarn') !== '1') {
     const modal = document.getElementById('browserWarnModal');
