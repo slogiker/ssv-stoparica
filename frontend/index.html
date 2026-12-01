@@ -2,11 +2,18 @@
 <html lang="sl">
 <head>
 <meta charset="UTF-8"/>
-<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
 <meta name="theme-color" content="#080808"/>
 
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23080808'/%3E%3Ctext x='16' y='24' font-family='sans-serif' font-size='22' font-weight='bold' fill='%23d4ff00' text-anchor='middle'%3ES%3C/text%3E%3C/svg%3E"/>
-<title>SSV Stoparica</title>
+<title>SSV Štoparica – merjenje časa za gasilska tekmovanja</title>
+<meta name="description" content="Štoparica za treninge in gasilska tekmovanja v spajanju sesalnega voda (SSV). Merite čase, uporabite brezžični gumb ESP2 in spremljajte rezultate ekip."/>
+<link rel="canonical" href="https://ssv.slogiker.si/"/>
+<meta property="og:type" content="website"/>
+<meta property="og:locale" content="sl_SI"/>
+<meta property="og:title" content="SSV Štoparica – merjenje časa za gasilska tekmovanja"/>
+<meta property="og:description" content="Merjenje časa za spajanje sesalnega voda, podpora brezžičnemu gumbu ESP2 in pregled rezultatov ekip."/>
+<meta property="og:url" content="https://ssv.slogiker.si/"/>
 <link rel="preconnect" href="https://fonts.googleapis.com"/>
 <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Mono:wght@400;500&family=DM+Sans:wght@300;400;500;700&display=swap" rel="stylesheet"/>
 <link rel="stylesheet" href="style.css"/>
@@ -16,6 +23,7 @@
 
 <!-- ── LANDSCAPE VIEW ── -->
 <div class="landscape-view">
+  <div class="landscape-prep">Priprava orodja: <span id="lsPripravaDurationDisplay">1:00</span></div>
   <div class="landscape-timer" id="lsTimer">00:00<span style="font-size:.45em;opacity:.5">.00</span></div>
   <div style="display:flex;gap:16px;justify-content:center;align-items:center;width:100%;max-width:480px">
     <button class="landscape-start" id="lsStartBtn" onclick="handleStart()" aria-label="Začni merjenje">▶ START</button>
@@ -98,7 +106,7 @@
       <button class="btn-stop"  id="stopBtn"  onclick="handleStop()"  disabled aria-label="Ustavi merjenje">■ STOP</button>
       <button class="btn-reset" id="resetBtn" onclick="handleReset()" disabled aria-label="Ponastavi uro">↺ RESET</button>
     </div>
-    <button class="btn-priprava" id="pripravaBtn" onclick="togglePriprava()" aria-label="Preklopi pripravo orodja">⏲ PRIPRAVA <span id="pripravaBtnState">OFF</span></button>
+    <button class="btn-priprava" id="pripravaBtn" onclick="togglePriprava()" aria-label="Preklopi pripravo orodja">⏲ PRIPRAVA <span id="pripravaBtnState">OFF</span> · <span id="pripravaDurationDisplay">1:00</span></button>
   </div>
 
 </div>
@@ -113,14 +121,74 @@
     </div>
     <div class="panel-content" style="display:flex;flex-direction:column;gap:0">
 
-      <div class="setting-row">
+      <h2 class="settings-group">Vadba</h2>
+      <div class="setting-row" style="flex-direction:column;align-items:stretch;gap:6px">
         <div class="setting-info">
-          <div class="setting-name">Dark mode</div>
-          <div class="setting-desc">Preklopi svetlo / temno</div>
+          <div class="setting-name">Disciplina</div>
+          <div class="setting-desc">Določi start zvok</div>
         </div>
-        <div class="tog on" id="darkTog" onclick="toggleDark()"></div>
+        <select class="setting-select" id="discSelect" onchange="discChanged()">
+          <option value="zimska">Zimska liga</option>
+          <option value="letna">Letna liga</option>
+        </select>
       </div>
 
+      <div class="setting-row" style="flex-direction:column;align-items:stretch;gap:6px">
+        <div class="setting-info">
+          <div class="setting-name">Ekipa</div>
+          <div class="setting-desc">Shrani se pri vsaki meritvi</div>
+        </div>
+        <div class="ekipa-toggle">
+          <button class="ekipa-opt active" data-e="Člani-A" onclick="setEkipa(this)">Člani-A</button>
+          <button class="ekipa-opt"        data-e="Člani-B" onclick="setEkipa(this)">Člani-B</button>
+        </div>
+        <input class="auth-input" id="ekipaCustom" type="text" maxlength="50"
+               placeholder="Po meri (največ 50 znakov)"
+               oninput="setEkipaCustom(this.value)"
+               style="margin-top:4px;font-size:13px"/>
+      </div>
+
+      <div class="setting-row">
+        <div class="setting-info">
+          <div class="setting-name">Priprava orodja</div>
+          <div class="setting-desc" id="pripravaDesc">Odštevalnik pred startom</div>
+        </div>
+        <div class="tog" id="pripravaTog" onclick="togglePriprava()"></div>
+      </div>
+
+      <div class="setting-row setting-column">
+        <label class="setting-name" for="pripravaDuration">Trajanje priprave orodja (sekunde)</label>
+        <div class="setting-desc" id="pripravaDurationHelp">15–600 s; posebej za vsako disciplino. Tekmovalno: zimska 60 s, letna 180 s.</div>
+        <input class="setting-select" id="pripravaDuration" type="number" min="15" max="600" step="1" inputmode="numeric" aria-describedby="pripravaDurationHelp" onchange="setPripravaDuration(this.value)" />
+        <div class="cue-previews" role="group" aria-label="Hitre nastavitve trajanja priprave">
+          <button type="button" class="setting-select" data-duration="15" onclick="setPripravaDuration(15)">15 s</button>
+          <button type="button" class="setting-select" data-duration="60" onclick="setPripravaDuration(60)">1 min</button>
+          <button type="button" class="setting-select" data-duration="180" onclick="setPripravaDuration(180)">3 min</button>
+          <button type="button" class="setting-select" data-duration="300" onclick="setPripravaDuration(300)">5 min</button>
+          <button type="button" class="setting-select" data-duration="600" onclick="setPripravaDuration(600)">10 min</button>
+          <button type="button" class="setting-select" onclick="resetPripravaDuration()">Tekmovalna privzeta</button>
+        </div>
+      </div>
+
+      <div class="setting-row setting-column">
+        <label class="setting-name" for="pripravaPause">Premor po pripravi (sekunde)</label>
+        <div class="setting-desc" id="pripravaPauseHelp">0–180 s med koncem priprave in startnim signalom. Pri 0 s ni premora.</div>
+        <input class="setting-select" id="pripravaPause" type="number" min="0" max="180" step="0.1" inputmode="decimal" aria-describedby="pripravaPauseHelp" onchange="setPripravaPause(this.value)" />
+        <div class="cue-previews" role="group" aria-label="Hitre nastavitve premora">
+          <button type="button" class="setting-select" data-pause="0" aria-pressed="false" onclick="setPripravaPause(0)">Brez premora</button>
+          <button type="button" class="setting-select" data-pause="2.5" aria-pressed="false" onclick="setPripravaPause(2.5)">2,5 s</button>
+          <button type="button" class="setting-select" data-pause="30" aria-pressed="false" onclick="setPripravaPause(30)">30 s</button>
+          <button type="button" class="setting-select" data-pause="60" aria-pressed="false" onclick="setPripravaPause(60)">1 min</button>
+          <button type="button" class="setting-select" data-pause="120" aria-pressed="false" onclick="setPripravaPause(120)">2 min</button>
+          <button type="button" class="setting-select" data-pause="180" aria-pressed="false" onclick="setPripravaPause(180)">3 min</button>
+        </div>
+        <div class="cue-previews">
+          <button type="button" class="setting-select" onclick="playPauseCue('begin', true)">▶ Začetek premora</button>
+          <button type="button" class="setting-select" onclick="playPauseCue('end', true)">▶ Konec premora</button>
+        </div>
+      </div>
+      <h2 class="settings-group">Zvok</h2>
+      <a class="setting-select" href="sound-lab.html" target="_blank" rel="noopener">Uredi piska premora</a>
       <div class="setting-row">
         <div class="setting-info">
           <div class="setting-name">Zvok ob startu</div>
@@ -147,9 +215,10 @@
         </div>
       </div>
 
+      <h2 class="settings-group">Vibracija</h2>
       <div class="setting-row">
         <div class="setting-info">
-          <div class="setting-name">Haptic feedback</div>
+          <div class="setting-name">Vibracija</div>
           <div class="setting-desc">Vibracija ob startu/stopu</div>
         </div>
         <div class="tog on" id="hapticTog" onclick="toggleHaptic()"></div>
@@ -164,40 +233,16 @@
         </div>
       </div>
 
-      <div class="setting-row" style="flex-direction:column;align-items:stretch;gap:6px">
-        <div class="setting-info">
-          <div class="setting-name">Disciplina</div>
-          <div class="setting-desc">Določi start zvok</div>
-        </div>
-        <select class="setting-select" id="discSelect" onchange="discChanged()">
-          <option value="zimska">Zimska liga</option>
-          <option value="letna">Letna liga</option>
-        </select>
-      </div>
-
-      <div class="setting-row" style="flex-direction:column;align-items:stretch;gap:6px">
-        <div class="setting-info">
-          <div class="setting-name">Ekipa</div>
-          <div class="setting-desc">Prilepi se na vsak run</div>
-        </div>
-        <div class="ekipa-toggle">
-          <button class="ekipa-opt active" data-e="Člani-A" onclick="setEkipa(this)">Člani-A</button>
-          <button class="ekipa-opt"        data-e="Člani-B" onclick="setEkipa(this)">Člani-B</button>
-        </div>
-        <input class="auth-input" id="ekipaCustom" type="text" maxlength="50"
-               placeholder="Po meri (max 50 znakov)"
-               oninput="setEkipaCustom(this.value)"
-               style="margin-top:4px;font-size:13px"/>
-      </div>
-
+      <h2 class="settings-group">Videz</h2>
       <div class="setting-row">
         <div class="setting-info">
-          <div class="setting-name">Priprava orodja</div>
-          <div class="setting-desc" id="pripravaDesc">Odštevalnik pred startom</div>
+          <div class="setting-name">Temni način</div>
+          <div class="setting-desc">Preklopi svetlo / temno</div>
         </div>
-        <div class="tog" id="pripravaTog" onclick="togglePriprava()"></div>
+        <div class="tog on" id="darkTog" onclick="toggleDark()"></div>
       </div>
 
+      <h2 class="settings-group">Naprava</h2>
       <div class="setting-row" style="flex-direction:column;align-items:stretch;gap:6px">
         <div class="setting-info">
           <div class="setting-name">BLE naprava</div>
@@ -470,6 +515,7 @@
 <script src="js/ui.js"></script>
 <script src="js/ble.js"></script>
 <script src="js/ble-diag.js"></script>
+<script src="js/audio-preset-renderer.js"></script>
 <script src="js/timer.js"></script>
 <script src="js/auth.js"></script>
 <!-- Bypass any cached entrypoint that could register the retired worker. -->

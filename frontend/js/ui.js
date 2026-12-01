@@ -77,12 +77,7 @@ function setDisc(d) {
   if (bL) bL.className = 'badge' + (d === 'letna' ? ' active' : '');
   if (sel) sel.value = d;
 
-  // Keep priprava description in sync when discipline changes
-  if (pripravaOn) {
-    const durata = d === 'letna' ? '3:00' : '1:00';
-    const desc = document.getElementById('pripravaDesc');
-    if (desc) desc.textContent = 'Odštevalnik ' + durata + ' (' + d + ')';
-  }
+  updatePripravaDurationUI();
 }
 function discChanged() { setDisc(document.getElementById('discSelect').value); }
 
@@ -143,18 +138,47 @@ function toggleTts() {
   }
 }
 
+function setPripravaDuration(value) {
+  localStorage.setItem('ssv_priprava_duration_' + discipline, normalizePripravaDuration(value));
+  updatePripravaDurationUI();
+}
+function resetPripravaDuration() { setPripravaDuration(PRIPRAVA_DEFAULTS[discipline]); }
+function updatePripravaDurationUI() {
+  const seconds = getPripravaDuration();
+  const formatted = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+  const input = document.getElementById('pripravaDuration');
+  if (input) input.value = seconds;
+  const desc = document.getElementById('pripravaDesc');
+  if (desc) desc.textContent = 'Priprava ' + formatted + ' (' + discipline + ')';
+  ['pripravaDurationDisplay', 'lsPripravaDurationDisplay'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = formatted;
+  });
+  document.querySelectorAll('[data-duration]').forEach(button => {
+    button.setAttribute('aria-pressed', Number(button.dataset.duration) === seconds);
+  });
+}
+
+function setPripravaPause(value) {
+  pripravaPauseSeconds = normalizePripravaPause(value);
+  localStorage.setItem('ssv_priprava_pause', pripravaPauseSeconds);
+  updatePripravaPauseUI();
+}
+
+function updatePripravaPauseUI() {
+  const input = document.getElementById('pripravaPause');
+  if (input) input.value = pripravaPauseSeconds;
+  document.querySelectorAll('[data-pause]').forEach(button => {
+    button.setAttribute('aria-pressed', Number(button.dataset.pause) === pripravaPauseSeconds);
+  });
+}
+
 function togglePriprava() {
   pripravaOn = !pripravaOn;
   localStorage.setItem('ssv_priprava', pripravaOn ? '1' : '0');
   const tog = document.getElementById('pripravaTog');
   if (tog) tog.className = 'tog' + (pripravaOn ? ' on' : '');
-  const durata = discipline === 'letna' ? '3:00' : '1:00';
-  const desc = document.getElementById('pripravaDesc');
-  if (desc) {
-    desc.textContent = pripravaOn
-      ? 'Odštevalnik ' + durata + ' (' + discipline + ')'
-      : 'Odštevalnik pred startom';
-  }
+  updatePripravaDurationUI();
   const btn = document.getElementById('pripravaBtn');
   if (btn) {
     btn.className = 'btn-priprava' + (pripravaOn ? ' on' : '');
@@ -175,6 +199,8 @@ function togglePwd(id, btn) {
 function openSettings() {
   const panel = document.getElementById('settingsPanel');
   if (panel) panel.classList.add('open');
+  updatePripravaPauseUI();
+  updatePripravaDurationUI();
 }
 function closeSettings() {
   const panel = document.getElementById('settingsPanel');

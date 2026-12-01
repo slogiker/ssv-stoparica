@@ -2,6 +2,8 @@
 <html lang="sl">
 <head>
 <meta charset="UTF-8"/>
+<meta name="google-client-id" content=""/>
+<meta name="robots" content="noindex"/>
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
 <meta name="theme-color" content="#080808"/>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23080808'/%3E%3Ctext x='16' y='24' font-family='sans-serif' font-size='22' font-weight='bold' fill='%23d4ff00' text-anchor='middle'%3ES%3C/text%3E%3C/svg%3E"/>
@@ -25,7 +27,7 @@
     </div>
     <div class="topbar-actions">
       <button class="ico-btn" id="hvDeleteBtn" onclick="deleteSelected()" title="Izbriši izbrano" style="color:var(--danger);display:none">&#128465;</button>
-      <button class="ico-btn" onclick="exportCSV()" title="Izvozi CSV">&#8681;</button>
+      <details class="hv-export-menu"><summary>Izvoz</summary><div class="hv-export-options"><button type="button" data-history-export="csv">CSV</button><button type="button" data-history-export="xlsx">Excel</button><button type="button" data-history-export="sheets">Google Sheets</button></div></details>
       <button class="ico-btn" onclick="historyBack()" title="Nazaj">&#11013;</button>
     </div>
   </div>
@@ -37,29 +39,29 @@
     <div class="hv-col hv-filters" id="hvFilters">
       <div class="hv-filter-section">
         <div class="hv-filter-title">Obdobje</div>
-        <div class="hv-radio-option active" data-period="all"   onclick="setHvPeriod(this)"><div class="hv-radio-dot"></div><span class="hv-radio-label">Vse</span></div>
-        <div class="hv-radio-option"        data-period="day"   onclick="setHvPeriod(this)"><div class="hv-radio-dot"></div><span class="hv-radio-label">Dan</span></div>
-        <div class="hv-radio-option"        data-period="week"  onclick="setHvPeriod(this)"><div class="hv-radio-dot"></div><span class="hv-radio-label">Teden</span></div>
-        <div class="hv-radio-option"        data-period="month" onclick="setHvPeriod(this)"><div class="hv-radio-dot"></div><span class="hv-radio-label">Mesec</span></div>
-        <div class="hv-radio-option"        data-period="year"  onclick="setHvPeriod(this)"><div class="hv-radio-dot"></div><span class="hv-radio-label">Leto</span></div>
+        <button type="button" class="hv-radio-option active" data-period="all"   onclick="setHvPeriod(this)"><span class="hv-radio-dot"></span><span class="hv-radio-label">Vse</span></button>
+        <button type="button" class="hv-radio-option"        data-period="day"   onclick="setHvPeriod(this)"><span class="hv-radio-dot"></span><span class="hv-radio-label">Dan</span></button>
+        <button type="button" class="hv-radio-option"        data-period="week"  onclick="setHvPeriod(this)"><span class="hv-radio-dot"></span><span class="hv-radio-label">Teden</span></button>
+        <button type="button" class="hv-radio-option"        data-period="month" onclick="setHvPeriod(this)"><span class="hv-radio-dot"></span><span class="hv-radio-label">Mesec</span></button>
+        <button type="button" class="hv-radio-option"        data-period="year"  onclick="setHvPeriod(this)"><span class="hv-radio-dot"></span><span class="hv-radio-label">Leto</span></button>
       </div>
       <div class="hv-filter-section">
         <div class="hv-filter-title">Disciplina</div>
-        <div class="hv-radio-option active" data-disc="all"    onclick="setHvDisc(this)"><div class="hv-radio-dot"></div><span class="hv-radio-label">Vse</span></div>
-        <div class="hv-radio-option"        data-disc="zimska" onclick="setHvDisc(this)"><div class="hv-radio-dot"></div><span class="hv-radio-label">Zimska</span></div>
-        <div class="hv-radio-option"        data-disc="letna"  onclick="setHvDisc(this)"><div class="hv-radio-dot"></div><span class="hv-radio-label">Letna</span></div>
+        <button type="button" class="hv-radio-option active" data-disc="all"    onclick="setHvDisc(this)"><span class="hv-radio-dot"></span><span class="hv-radio-label">Vse</span></button>
+        <button type="button" class="hv-radio-option"        data-disc="zimska" onclick="setHvDisc(this)"><span class="hv-radio-dot"></span><span class="hv-radio-label">Zimska</span></button>
+        <button type="button" class="hv-radio-option"        data-disc="letna"  onclick="setHvDisc(this)"><span class="hv-radio-dot"></span><span class="hv-radio-label">Letna</span></button>
       </div>
       <div class="hv-filter-section">
         <div class="hv-filter-title">Ekipa</div>
         <div class="hv-team-filters-container">
           <!-- Populated dynamically by buildTeamFilters() -->
-          <div class="hv-radio-option active" data-team="all" onclick="setHvTeam(this)"><div class="hv-radio-dot"></div><span class="hv-radio-label">Vse</span></div>
+          <button type="button" class="hv-radio-option active" data-team="all" onclick="setHvTeam(this)"><span class="hv-radio-dot"></span><span class="hv-radio-label">Vse</span></button>
         </div>
       </div>
       <div class="hv-filter-section">
         <div class="hv-filter-title">Razvrsti</div>
-        <div class="hv-radio-option active" data-sort="index" onclick="setHvSort(this)"><div class="hv-radio-dot"></div><span class="hv-radio-label">Najnovejši</span></div>
-        <div class="hv-radio-option"        data-sort="best"  onclick="setHvSort(this)"><div class="hv-radio-dot"></div><span class="hv-radio-label">Najboljši čas</span></div>
+        <button type="button" class="hv-radio-option active" data-sort="index" onclick="setHvSort(this)"><span class="hv-radio-dot"></span><span class="hv-radio-label">Najnovejši</span></button>
+        <button type="button" class="hv-radio-option"        data-sort="best"  onclick="setHvSort(this)"><span class="hv-radio-dot"></span><span class="hv-radio-label">Najboljši čas</span></button>
       </div>
     </div>
 
@@ -87,7 +89,7 @@
       <div class="hv-kpi-row">
         <div class="hv-kpi"><div class="hv-kpi-label">Osebni rekord</div><div class="hv-kpi-val" id="hvPR">&#8212;</div></div>
         <div class="hv-kpi"><div class="hv-kpi-label">Povprečje</div><div class="hv-kpi-val neutral" id="hvAvg">&#8212;</div></div>
-        <div class="hv-kpi"><div class="hv-kpi-label">Označenih</div><div class="hv-kpi-val neutral" id="hvCount">0</div></div>
+        <div class="hv-kpi"><div class="hv-kpi-label">Rezultatov</div><div class="hv-kpi-val neutral" id="hvCount">0</div></div>
       </div>
       <div class="hv-chart-wrap">
         <svg id="hvChart"></svg>
@@ -111,41 +113,48 @@
   <div class="filter-overlay-body">
     <div class="filter-overlay-hdr">
       <span class="filter-overlay-title">Filtri</span>
-      <button class="panel-close" onclick="closeFilterOverlay()">&#10005;</button>
+      <button class="panel-close" aria-label="Zapri filtre" onclick="closeFilterOverlay()">&#10005;</button>
     </div>
     <div class="filter-overlay-content">
       <div class="hv-filter-section">
         <div class="hv-filter-title">Obdobje</div>
-        <div class="hv-radio-option active" data-period="all"   onclick="setHvPeriod(this)"><div class="hv-radio-dot"></div><span class="hv-radio-label">Vse</span></div>
-        <div class="hv-radio-option"        data-period="day"   onclick="setHvPeriod(this)"><div class="hv-radio-dot"></div><span class="hv-radio-label">Dan</span></div>
-        <div class="hv-radio-option"        data-period="week"  onclick="setHvPeriod(this)"><div class="hv-radio-dot"></div><span class="hv-radio-label">Teden</span></div>
-        <div class="hv-radio-option"        data-period="month" onclick="setHvPeriod(this)"><div class="hv-radio-dot"></div><span class="hv-radio-label">Mesec</span></div>
-        <div class="hv-radio-option"        data-period="year"  onclick="setHvPeriod(this)"><div class="hv-radio-dot"></div><span class="hv-radio-label">Leto</span></div>
+        <button type="button" class="hv-radio-option active" data-period="all"   onclick="setHvPeriod(this)"><span class="hv-radio-dot"></span><span class="hv-radio-label">Vse</span></button>
+        <button type="button" class="hv-radio-option"        data-period="day"   onclick="setHvPeriod(this)"><span class="hv-radio-dot"></span><span class="hv-radio-label">Dan</span></button>
+        <button type="button" class="hv-radio-option"        data-period="week"  onclick="setHvPeriod(this)"><span class="hv-radio-dot"></span><span class="hv-radio-label">Teden</span></button>
+        <button type="button" class="hv-radio-option"        data-period="month" onclick="setHvPeriod(this)"><span class="hv-radio-dot"></span><span class="hv-radio-label">Mesec</span></button>
+        <button type="button" class="hv-radio-option"        data-period="year"  onclick="setHvPeriod(this)"><span class="hv-radio-dot"></span><span class="hv-radio-label">Leto</span></button>
       </div>
       <div class="hv-filter-section">
         <div class="hv-filter-title">Disciplina</div>
-        <div class="hv-radio-option active" data-disc="all"    onclick="setHvDisc(this)"><div class="hv-radio-dot"></div><span class="hv-radio-label">Vse</span></div>
-        <div class="hv-radio-option"        data-disc="zimska" onclick="setHvDisc(this)"><div class="hv-radio-dot"></div><span class="hv-radio-label">Zimska</span></div>
-        <div class="hv-radio-option"        data-disc="letna"  onclick="setHvDisc(this)"><div class="hv-radio-dot"></div><span class="hv-radio-label">Letna</span></div>
+        <button type="button" class="hv-radio-option active" data-disc="all"    onclick="setHvDisc(this)"><span class="hv-radio-dot"></span><span class="hv-radio-label">Vse</span></button>
+        <button type="button" class="hv-radio-option"        data-disc="zimska" onclick="setHvDisc(this)"><span class="hv-radio-dot"></span><span class="hv-radio-label">Zimska</span></button>
+        <button type="button" class="hv-radio-option"        data-disc="letna"  onclick="setHvDisc(this)"><span class="hv-radio-dot"></span><span class="hv-radio-label">Letna</span></button>
       </div>
       <div class="hv-filter-section">
         <div class="hv-filter-title">Ekipa</div>
         <div class="hv-team-filters-container">
           <!-- Populated dynamically by buildTeamFilters() -->
-          <div class="hv-radio-option active" data-team="all" onclick="setHvTeam(this)"><div class="hv-radio-dot"></div><span class="hv-radio-label">Vse</span></div>
+          <button type="button" class="hv-radio-option active" data-team="all" onclick="setHvTeam(this)"><span class="hv-radio-dot"></span><span class="hv-radio-label">Vse</span></button>
         </div>
       </div>
       <div class="hv-filter-section">
         <div class="hv-filter-title">Razvrsti</div>
-        <div class="hv-radio-option active" data-sort="index" onclick="setHvSort(this)"><div class="hv-radio-dot"></div><span class="hv-radio-label">Najnovejši</span></div>
-        <div class="hv-radio-option"        data-sort="best"  onclick="setHvSort(this)"><div class="hv-radio-dot"></div><span class="hv-radio-label">Najboljši čas</span></div>
+        <button type="button" class="hv-radio-option active" data-sort="index" onclick="setHvSort(this)"><span class="hv-radio-dot"></span><span class="hv-radio-label">Najnovejši</span></button>
+        <button type="button" class="hv-radio-option"        data-sort="best"  onclick="setHvSort(this)"><span class="hv-radio-dot"></span><span class="hv-radio-label">Najboljši čas</span></button>
       </div>
     </div>
   </div>
 </div>
 
+<section id="historySheetsFallback" class="history-sheets-fallback" hidden>
+  <strong>Google Preglednice</strong><p>V novi preglednici izberite celico A1 in prilepite vrstice (Ctrl+V). Če kopiranje ni uspelo, spodnje besedilo označite in kopirajte (Ctrl+C).</p>
+  <a href="https://sheets.google.com/create" target="_blank" rel="noopener">Odpri novo Google Preglednico</a>
+  <textarea id="historySheetsRows" aria-label="Vrstice za kopiranje" readonly></textarea>
+  <button type="button" onclick="document.getElementById('historySheetsFallback').hidden=true">Zapri</button>
+</section>
 <div class="toast" id="toast"></div>
 
+<script async src="https://accounts.google.com/gsi/client"></script>
 <script src="error-guard.js"></script>
 <script src="js/history-chart.js"></script>
 <script src="js/history-export.js"></script>

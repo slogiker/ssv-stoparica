@@ -78,4 +78,10 @@ try {
   // Ignore if uuid column does not exist
 }
 
+// Migrate old databases before creating the per-owner idempotency index.
+if (!db.prepare("PRAGMA table_info(runs)").all().some(column => column.name === 'request_id')) {
+  db.prepare('ALTER TABLE runs ADD COLUMN request_id TEXT').run();
+}
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_runs_user_request ON runs(user_id, request_id) WHERE request_id IS NOT NULL');
+
 module.exports = db;

@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://ssv.slogiker.si/sitemap.xml

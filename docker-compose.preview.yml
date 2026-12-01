@@ -1,0 +1,13 @@
+# Use only with docker-compose.yml and a separate Compose project name.
+services:
+  nginx:
+    ports: !override
+      - "127.0.0.1:${SSV_PREVIEW_PORT:-8742}:80"
+  backend:
+    ports: !reset []
+    environment:
+      JWT_SECRET: ${JWT_SECRET:?Set a private JWT_SECRET for this preview}
+      SSV_PREVIEW_FIXTURES: '1'
+      SSV_BOOTSTRAP_ADMIN: '1'
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@ssv.test}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set a private ADMIN_PASSWORD for this preview}

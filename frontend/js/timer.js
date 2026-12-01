@@ -8,6 +8,39 @@ function tick() {
 
 // ── AUDIO CONTEXT & UNLOCK (Web Audio API & HTML5 Audio) ──
 let _audioCtx = null;
+let _pausePresets = null;
+let _pauseVoice = null;
+let _audioFallback = null;
+let _startAudioActive = false;
+const _serverPresets = Object.create(null);
+let _presetRequest = null;
+
+function refreshPausePresets() {
+  if (typeof AudioPresetRenderer === 'undefined' || _presetRequest) return _presetRequest;
+  _presetRequest = Promise.all(['begin', 'end'].map(async name => {
+    try {
+      const response = await fetch('/api/pause-cues/' + name, { cache: 'no-store' });
+      if (!response.ok) return;
+      const { preset } = await response.json();
+      if (AudioPresetRenderer.valid(preset)) _serverPresets[name] = Object.freeze(preset);
+    } catch { /* Retain the last valid preset, or the original sound. */ }
+  })).finally(() => { _presetRequest = null; });
+  return _presetRequest;
+}
+
+function disposeStartAudio() {
+  if (_audioFallback !== null) clearTimeout(_audioFallback);
+  _audioFallback = null;
+  const element = _audioEl;
+  _audioEl = null;
+  _startAudioActive = false;
+  if (element) {
+    element.onended = element.onerror = null;
+    element.pause();
+  }
+  if (_pauseVoice) _pauseVoice.dispose();
+  _pauseVoice = null;
+}
 function getAudioContext() {
   if (!_audioCtx) {
     const AudioContextClass = window.AudioContext || window.webkitAudioContext;
@@ -25,17 +58,16 @@ function unlockAudio() {
 
   if (soundOn) {
     try {
-      if (!_audioEl) {
-        _audioEl = new Audio(discipline === 'zimska' ? AUDIO_ZIMSKA : AUDIO_LETNA);
-      } else {
-        _audioEl.src = discipline === 'zimska' ? AUDIO_ZIMSKA : AUDIO_LETNA;
-      }
-      _audioEl.load();
-      const p = _audioEl.play();
+      disposeStartAudio();
+      const element = _audioEl = new Audio(discipline === 'zimska' ? AUDIO_ZIMSKA : AUDIO_LETNA);
+      element.muted = true;
+      element.load();
+      const p = element.play();
       if (p && typeof p.then === 'function') {
         p.then(() => {
-          _audioEl.pause();
-          _audioEl.currentTime = 0;
+          if (_audioEl !== element || _startAudioActive) return;
+          element.pause();
+          element.currentTime = 0;
         }).catch(() => { });
       }
     } catch (e) { }
@@ -95,6 +127,28 @@ function playLoudPrepTone(freq = 880, dur = 0.7) {
   }
 }
 
+// The same cues are used in settings previews and during preparation.
+function previewPrepCue(phase) {
+  if (!soundOn) { if (typeof showToast === 'function') showToast('Najprej vklopite zvok'); return; }
+  if (phase === 'begin') playLoudPrepTone(880, 0.7);
+  if (phase === 'end') playLoudPrepTone(550, 0.4);
+}
+
+function playPauseCue(phase, preview = false) {
+  if (!soundOn || typeof AudioPresetRenderer === 'undefined') return 0;
+  try {
+    const ctx = getAudioContext();
+    if (!ctx) return 0;
+    const level = Number(document.getElementById('volSlider')?.value ?? 100) / 100;
+    const volume = Number.isFinite(level) ? Math.min(1, Math.max(0, level)) : 1;
+    const preset = (preview ? _serverPresets : _pausePresets)?.[phase] || AudioPresetRenderer.defaults[phase];
+    if (!volume || !preset?.gain) return 0;
+    if (_pauseVoice) _pauseVoice.dispose();
+    _pauseVoice = AudioPresetRenderer.create(ctx, preset, volume);
+    return _pauseVoice.duration;
+  } catch (error) { console.warn('Zvok premora ni na voljo:', error); return 0; }
+}
+
 function playPrepTone(freq = 880, dur = 0.7) {
   playLoudPrepTone(freq, dur);
 }
@@ -106,10 +160,7 @@ function playBeep(freq = 880, dur = 0.7) {
 // Cancel audio/priprava phase and return to idle.
 function cancelAudio() {
   _audioStarted = true; // disarm any pending audio callback
-  if (_audioEl) {
-    _audioEl.pause();
-    _audioEl = null;
-  }
+  disposeStartAudio();
   if (_pripravaRaf) { cancelAnimationFrame(_pripravaRaf); _pripravaRaf = null; }
   if (_pripravaPauseTimeout) { clearTimeout(_pripravaPauseTimeout); _pripravaPauseTimeout = null; }
   _pripravaEnd = null;
@@ -134,10 +185,12 @@ async function handleStart() {
 
   if (!bleChar && typeof showBleConfirm === 'function') {
     const proceed = await showBleConfirm();
-    if (!proceed) return;
+    if (!proceed) { disposeStartAudio(); return; }
     showToast('Brez ESP2 - ustavite ročno');
   }
   lockUI(true);
+  _pausePresets = { ..._serverPresets };
+  refreshPausePresets();
   soundPlaying = true;
   vibrate(80);
   document.getElementById('startBtn').disabled = true;
@@ -146,8 +199,8 @@ async function handleStart() {
   setStopButtonState(false); // allow cancel at any point
 
   if (pripravaOn) {
-    const totalMs = (discipline === 'letna' ? 180 : 60) * 1000;
-    playLoudPrepTone(880, 0.7);
+    const totalMs = getPripravaDuration() * 1000;
+    previewPrepCue('begin');
     document.getElementById('timerLabel').textContent = 'PRIPRAVA ORODJA';
     _pripravaEnd = Date.now() + totalMs;
     lastSpokenSec = null;
@@ -168,16 +221,33 @@ function tickPriprava() {
   document.getElementById('lsTimer').textContent = mm + ':' + ss;
   if (remaining <= 0) {
     _pripravaRaf = null;
-    playLoudPrepTone(880, 0.7);
     vibrate([80, 60, 120]);
-    document.getElementById('timerLabel').textContent = 'PREMOR...';
-    document.getElementById('timerMain').textContent = '00:00';
-    document.getElementById('timerDec').textContent = '';
-    document.getElementById('lsTimer').textContent = '00:00';
-    _pripravaPauseTimeout = setTimeout(() => {
-      _pripravaPauseTimeout = null;
+    const pauseMs = pripravaPauseSeconds * 1000;
+    if (pauseMs === 0) {
       startSoundPhase();
-    }, 2500);
+      return;
+    }
+    playPauseCue('begin');
+    document.getElementById('timerLabel').textContent = 'PREMOR...';
+    const deadline = Date.now() + pauseMs;
+    const updatePauseDisplay = () => {
+      const secs = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      const text = `${String(Math.floor(secs / 60)).padStart(2, '0')}:${String(secs % 60).padStart(2, '0')}`;
+      document.getElementById('timerMain').textContent = text;
+      document.getElementById('lsTimer').textContent = text;
+      if (secs > 0) _pripravaRaf = requestAnimationFrame(updatePauseDisplay);
+    };
+    _pripravaPauseTimeout = setTimeout(() => {
+      if (_pripravaRaf != null) cancelAnimationFrame(_pripravaRaf);
+      _pripravaRaf = null;
+      _pripravaPauseTimeout = null;
+      const cueMs = playPauseCue('end');
+      if (cueMs > 0) {
+        document.getElementById('timerLabel').textContent = 'KONEC PREMORA';
+        _pripravaPauseTimeout = setTimeout(() => { _pripravaPauseTimeout = null; startSoundPhase(); }, cueMs);
+      } else startSoundPhase();
+    }, pauseMs);
+    updatePauseDisplay();
     return;
   }
   // TODO: Dodaj številčni vnos (number input) za izbiro sekunde začetka odštevanja (npr. pri kateri sekundi se začne odštevati namesto fiksno 5)
@@ -261,38 +331,32 @@ function startSoundPhase() {
   console.log('STOPWATCH: Starting preparation phase (sound=' + soundOn + ', discipline=' + discipline + ')...');
   document.getElementById('timerLabel').textContent = 'PRIPRAVA...';
   if (soundOn) {
-    if (!_audioEl) {
-      _audioEl = new Audio(discipline === 'zimska' ? AUDIO_ZIMSKA : AUDIO_LETNA);
-    } else {
-      _audioEl.src = discipline === 'zimska' ? AUDIO_ZIMSKA : AUDIO_LETNA;
-    }
-    const slider = document.getElementById('volSlider');
-    _audioEl.volume = slider ? (parseFloat(slider.value) / 100) : 1.0;
-    _audioEl.currentTime = 0;
+    if (!_audioEl) _audioEl = new Audio(discipline === 'zimska' ? AUDIO_ZIMSKA : AUDIO_LETNA);
+    const element = _audioEl;
+    _startAudioActive = true;
+    element.muted = false;
+    const sliderVolume = parseFloat(document.getElementById('volSlider')?.value) / 100;
+    const volume = Number.isFinite(sliderVolume) ? Math.max(0, Math.min(1, sliderVolume)) : 1;
+    element.volume = volume;
+    element.currentTime = 0;
     _audioStarted = false;
 
-    function _onceStart() {
-      if (!_audioStarted) {
-        _audioStarted = true;
-        startTimerActual();
-      }
+    function finish() {
+      if (_audioEl !== element || _audioStarted) return;
+      _audioStarted = true;
+      disposeStartAudio();
+      startTimerActual();
     }
 
-    _audioEl.onended = _onceStart;
-    _audioEl.onerror = (err) => {
-      console.warn('Audio element playback error, falling back to WebAudio tone:', err);
+    function fallback(error) {
+      if (_audioEl !== element || _audioFallback !== null) return;
+      console.warn('Start audio failed, using fallback tone:', error);
       playLoudPrepTone(900, 0.7);
-      setTimeout(_onceStart, 800);
-    };
-
-    const p = _audioEl.play();
-    if (p !== undefined) {
-      p.catch((err) => {
-        console.warn('Audio play() failed/blocked, falling back to WebAudio tone:', err);
-        playLoudPrepTone(900, 0.7);
-        setTimeout(_onceStart, 800);
-      });
+      _audioFallback = setTimeout(finish, 800);
     }
+    element.onended = finish;
+    element.onerror = fallback;
+    try { element.play()?.catch(fallback); } catch (error) { fallback(error); }
   } else {
     startTimerActual();
   }
@@ -346,7 +410,7 @@ function handleReset() {
   isRunning = false;
   elapsed = 0;
   soundPlaying = false;
-  _audioEl = null;
+  disposeStartAudio();
   _audioStarted = true;
   _pripravaRaf = null;
   _pripravaEnd = null;
@@ -379,18 +443,24 @@ function saveRun() {
   };
 
   if (authToken) {
+    const token = authToken;
+    const ownerId = offlineOwner(token);
     const cas_s = parseFloat((elapsed / 1000).toFixed(3));
-    apiPost('/runs', { ekipa, disciplina: discipline, cas_s })
-      .then(run => { entry.id = run.id || entry.id; })
-      .catch(() => {
-        const qRaw = typeof safeStorage !== 'undefined' ? safeStorage.local.get('ssv_offline_queue') : localStorage.getItem('ssv_offline_queue');
-        const q = JSON.parse(qRaw || '[]');
-        q.push({ ekipa, disciplina: discipline, cas_s, _localId: entry.id });
-        if (typeof safeStorage !== 'undefined') safeStorage.local.set('ssv_offline_queue', JSON.stringify(q));
-        else localStorage.setItem('ssv_offline_queue', JSON.stringify(q));
-        showToast('Ni povezave - vnos shranjen lokalno.');
-        scheduleFlushOfflineQueue(5000);
-      });
+    // Capture all values before any asynchronous retry or account change.
+    const requestId = globalThis.crypto && typeof globalThis.crypto.randomUUID === 'function' ? globalThis.crypto.randomUUID() : null;
+    const item = { ownerId, requestId, ekipa, disciplina: discipline, cas_s, _localId: entry.id };
+    if (ownerId && requestId) {
+      apiPost('/runs', { ekipa: item.ekipa, disciplina: item.disciplina, cas_s, request_id: item.requestId }, token)
+        .then(run => { entry.id = run.id || entry.id; })
+        .catch(() => {
+          if (enqueueOfflineRun(item)) {
+            showToast('Ni povezave - vnos shranjen lokalno.');
+            scheduleFlushOfflineQueue(5000);
+          } else showToast('Lokalne čakalne vrste ni mogoče prebrati.');
+        });
+    } else {
+      showToast('Rezultata ni mogoče varno sinhronizirati; ostane lokalno.');
+    }
   }
 
   history.unshift(entry);

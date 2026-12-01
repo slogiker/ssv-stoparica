@@ -6,6 +6,9 @@ const rawArg = (process.argv[2] || 'http://localhost:8742').replace(/\/$/, '');
 const API = rawArg.endsWith('/api') ? rawArg : rawArg + '/api';
 const BASE = rawArg.endsWith('/api') ? rawArg.slice(0, -4) : rawArg;
 
+const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'admin@ssv.test';
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
+
 const TEST_EMAIL = `ci_${Date.now()}@test.local`;
 const TEST_PASS = 'testpass99';
 const TEST_PASS_NEW = 'testpass99_new';
@@ -274,10 +277,14 @@ async function testAdmin() {
   const forbiddenDel = await req('DELETE', '/admin/users/1', null, token);
   ok('non-admin DELETE /admin/users/:id -> 403', forbiddenDel.status === 403, forbiddenDel.status);
 
-  // 2. Login as seeded Admin
-  const adminLogin = await req('POST', '/auth/login', { login: 'admin@ssv.test', geslo: 'admin-password' });
+  // Privileged checks are optional unless credentials were supplied.
+  if (!ADMIN_PASSWORD) {
+    console.log('  ! ADMIN_PASSWORD not set; skipping privileged admin checks');
+    return;
+  }
+  const adminLogin = await req('POST', '/auth/login', { login: ADMIN_EMAIL, geslo: ADMIN_PASSWORD });
   if (adminLogin.status !== 200 || !adminLogin.data?.token) {
-    console.log('  ! Admin login with admin@ssv.test failed (' + adminLogin.status + '), skipping admin operations');
+    ok('admin login -> 200', false, adminLogin.status);
     return;
   }
   const adminToken = adminLogin.data.token;
@@ -289,7 +296,7 @@ async function testAdmin() {
   ok('admin users list is array', Array.isArray(adminUsers.data), typeof adminUsers.data);
 
   // 4. Admin self-protection
-  const myAdminUser = adminUsers.data?.find(u => u.email === 'admin@ssv.test');
+  const myAdminUser = adminUsers.data?.find(u => u.email === ADMIN_EMAIL.trim().toLowerCase());
   if (myAdminUser) {
     const selfDemote = await req('POST', `/admin/users/${myAdminUser.id}/role`, { role: 'user' }, adminToken);
     ok('admin self-demotion prevented -> 400', selfDemote.status === 400, selfDemote.status);
@@ -352,7 +359,7 @@ async function main() {
     await cleanup().catch(e => console.error('Cleanup error:', e.message));
   }
 
-  await testDemoUser();
+  if (process.env.SSV_PREVIEW_FIXTURES === '1') await testDemoUser();
 
   const total = passed + failed;
   console.log('\n' + '-'.repeat(45));
