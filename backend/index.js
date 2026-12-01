@@ -49,6 +49,7 @@ app.get('/api/health', (req, res) => {
   res.json({ ok: true });
 });
 
+app.use('/api/audio-presets', require('./routes/audio-presets'));
 app.use('/api/auth', authRoutes);
 app.use('/api/runs', requireAuth, runsRoutes);
 app.use('/api/devices', requireAuth, devicesRoutes);
