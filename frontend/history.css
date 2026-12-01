@@ -232,3 +232,22 @@
   .hv-tab.active { color:var(--acc);border-top:2px solid var(--acc);background:var(--bg); }
 }
 
+
+/* Keep the toolbar fixed while results scroll, including touch devices. */
+.hv-body, .hv-runs, .hv-runs-list { min-height:0; min-width:0; }
+.hv-runs, .hv-runs.tab-active { display:flex !important; flex-direction:column; overflow:hidden; }
+.hv-runs-list { flex:1 1 0; overflow-y:auto; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; }
+.hv-run-hover-del { display:flex; align-items:center; justify-content:center; min-height:44px; padding:8px; }
+.hv-run-meta { display:block; }
+.hv-filter-section .hv-radio-option { min-height:36px; }
+.hv-tb-btn { min-height:40px; }
+.hv-runs-toolbar, .hv-tb-left, .hv-tb-right { flex-wrap:wrap; }
+.hv-chart-wrap { touch-action:pan-y; }
+@media (max-width:767px) { .hv-runs-toolbar { padding:8px; } .hv-tb-left, .hv-tb-right { gap:4px; } }
+
+.hv-radio-option { width:100%; border:0; background:none; text-align:left; color:inherit; font:inherit; }
+.hv-export-menu { position:relative; font:12px var(--font-mono); }
+.hv-export-menu summary { cursor:pointer; padding:10px; color:var(--text); }
+.hv-export-options { position:absolute; right:0; top:100%; z-index:20; min-width:150px; background:var(--s2); border:1px solid var(--border); padding:4px; }
+.hv-export-options button { display:block; width:100%; padding:10px; color:var(--text); background:none; border:0; text-align:left; cursor:pointer; }
+.hv-export-options button:hover, .hv-export-options button:focus-visible { background:var(--s1); }

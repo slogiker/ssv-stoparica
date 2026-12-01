@@ -156,6 +156,6 @@ function drawChart(items) {
   
   newHitzone.addEventListener('mousemove', e => showTip(e.clientX));
   newHitzone.addEventListener('mouseleave', hideTip);
-  newHitzone.addEventListener('touchmove', e => { e.preventDefault(); showTip(e.touches[0].clientX); }, { passive: false });
+  newHitzone.addEventListener('touchmove', e => { showTip(e.touches[0].clientX); }, { passive: true });
   newHitzone.addEventListener('touchend', hideTip);
 }

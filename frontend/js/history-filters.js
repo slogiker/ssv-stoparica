@@ -20,10 +20,11 @@ function buildTeamFilters() {
 
   containers.forEach(container => {
     const activeVal = hvTeam;
-    container.innerHTML = `<div class="hv-radio-option${activeVal === 'all' ? ' active' : ''}" data-team="all" onclick="setHvTeam(this)"><div class="hv-radio-dot"></div><span class="hv-radio-label">Vse</span></div>`;
+    container.innerHTML = `<button type="button" class="hv-radio-option${activeVal === 'all' ? ' active' : ''}" data-team="all" onclick="setHvTeam(this)"><span class="hv-radio-dot"></span><span class="hv-radio-label">Vse</span></button>`;
     
     teams.forEach(team => {
-      const el = document.createElement('div');
+      const el = document.createElement('button');
+      el.type = 'button';
       el.className = 'hv-radio-option' + (activeVal === team ? ' active' : '');
       el.dataset.team = team;
       el.onclick = () => setHvTeam(el);
@@ -42,20 +43,12 @@ function getHvFiltered() {
   startOfWeek.setDate(startOfWeek.getDate() - dayOfWeek);
   const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
   const startOfYear = new Date(now.getFullYear(), 0, 1).getTime();
-  const rollingMs = { day: 86400000, week: 604800000, month: 2592000000, year: 31536000000 };
+  const starts = { day: startOfDay, week: startOfWeek.getTime(), month: startOfMonth, year: startOfYear };
 
   return runs.filter(r => {
     if (hvPeriod !== 'all') {
-      const d = parseDateSafe(r.datumIso).getTime();
-      if (hvPeriod === 'day') {
-        if (d < startOfDay && (Date.now() - d) > rollingMs.day) return false;
-      } else if (hvPeriod === 'week') {
-        if (d < startOfWeek.getTime() && (Date.now() - d) > rollingMs.week) return false;
-      } else if (hvPeriod === 'month') {
-        if (d < startOfMonth && (Date.now() - d) > rollingMs.month) return false;
-      } else if (hvPeriod === 'year') {
-        if (d < startOfYear && (Date.now() - d) > rollingMs.year) return false;
-      }
+      const d = new Date(r.datumIso).getTime();
+      if (!Number.isFinite(d) || d < starts[hvPeriod] || d > now.getTime()) return false;
     }
     if (hvDisc !== 'all' && r.disc !== hvDisc) return false;
     if (hvTeam !== 'all' && r.ekipa !== hvTeam) return false;
@@ -65,7 +58,7 @@ function getHvFiltered() {
 
 function getSortedHv(list) {
   if (hvSort === 'best') return [...list].sort((a, b) => a.ms - b.ms);
-  return [...list].sort((a, b) => b.id - a.id);
+  return [...list].sort((a, b) => new Date(b.datumIso) - new Date(a.datumIso));
 }
 
 // ── FILTER STATE PERSISTENCE ──
@@ -76,12 +69,13 @@ function saveFilterState() {
 }
 
 function restoreFilterState() {
-  const s = JSON.parse(sessionStorage.getItem('ssv_hv_filters') || 'null');
+  let s;
+  try { s = JSON.parse(sessionStorage.getItem('ssv_hv_filters') || 'null'); } catch (_) { return; }
   if (!s) return;
-  hvPeriod = s.period || 'all';
-  hvDisc = s.disc || 'all';
+  hvPeriod = ['all', 'day', 'week', 'month', 'year'].includes(s.period) ? s.period : 'all';
+  hvDisc = ['all', 'zimska', 'letna'].includes(s.disc) ? s.disc : 'all';
   hvTeam = s.team || 'all';
-  hvSort = s.sort || 'index';
+  hvSort = ['index', 'best'].includes(s.sort) ? s.sort : 'index';
   // sync all radio UI to restored state
   document.querySelectorAll('[data-period]').forEach(e => e.classList.toggle('active', e.dataset.period === hvPeriod));
   document.querySelectorAll('[data-disc]').forEach(e => e.classList.toggle('active', e.dataset.disc === hvDisc));
@@ -141,34 +135,19 @@ function getCategoryLabel(key) {
 }
 
 // ── FILTER SETTERS ──
-function setHvPeriod(el) {
-  document.querySelectorAll('[data-period]').forEach(e => e.classList.remove('active'));
-  el.classList.add('active'); hvPeriod = el.dataset.period; buildHistoryView();
+function syncFilterOptions(key, value) {
+  document.querySelectorAll(`[data-${key}]`).forEach(e => e.classList.toggle('active', e.dataset[key] === value));
 }
-
-function setHvDisc(el) {
-  document.querySelectorAll('[data-disc]').forEach(e => e.classList.remove('active'));
-  el.classList.add('active'); hvDisc = el.dataset.disc; buildHistoryView();
-}
-
-function setHvTeam(el) {
-  document.querySelectorAll('[data-team]').forEach(e => e.classList.remove('active'));
-  hvTeam = el.dataset.team;
-  // Re-sync all UI options with this value
-  document.querySelectorAll(`[data-team="${hvTeam}"]`).forEach(e => e.classList.add('active'));
+function setHvPeriod(el) { hvPeriod = el.dataset.period; syncFilterOptions('period', hvPeriod); hvChecked.clear(); buildHistoryView(); }
+function setHvDisc(el) { hvDisc = el.dataset.disc; syncFilterOptions('disc', hvDisc); hvChecked.clear(); buildHistoryView(); }
+function setHvTeam(el) { hvTeam = el.dataset.team; syncFilterOptions('team', hvTeam); hvChecked.clear(); buildHistoryView(); }
+function setHvSort(el) { hvSort = el.dataset.sort; syncFilterOptions('sort', hvSort); buildHistoryView(); }
+function resetHvFilters() {
+  hvPeriod = 'all'; hvDisc = 'all'; hvTeam = 'all'; hvSort = 'index'; hvChecked.clear();
+  for (const [key, value] of Object.entries({period: hvPeriod, disc: hvDisc, team: hvTeam, sort: hvSort})) syncFilterOptions(key, value);
   buildHistoryView();
 }
-
-function setHvSort(el) {
-  document.querySelectorAll('[data-sort]').forEach(e => e.classList.remove('active'));
-  el.classList.add('active'); hvSort = el.dataset.sort; buildHistoryView();
-}
-
-function resetHvPeriod() {
-  hvPeriod = 'all';
-  document.querySelectorAll('[data-period]').forEach(e => e.classList.toggle('active', e.dataset.period === 'all'));
-  buildHistoryView();
-}
+function resetHvPeriod() { resetHvFilters(); }
 
 // ── FILTER OVERLAY (mobile) ──
 function openFilterOverlay() {
