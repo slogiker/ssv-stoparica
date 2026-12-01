@@ -5,9 +5,9 @@ const vm = require('node:vm');
 const fs = require('node:fs');
 const renderer = require('../frontend/js/audio-preset-renderer');
 
-test('pause start and pause end have separate valid oscillator presets', () => {
-  assert.equal(renderer.defaults.begin.frequency, 550);
-  assert.equal(renderer.defaults.end.frequency, 880);
+test('both pause boundaries default to the exact historical beep', () => {
+  assert.deepEqual(renderer.defaults.begin, {wave:'square', overtone:'sawtooth', frequency:880, ratio:1.5, mix:0.5, duration:700, attack:20, release:40, gain:0.95});
+  assert.deepEqual(renderer.defaults.end, renderer.defaults.begin);
   assert.equal(renderer.valid({...renderer.defaults.end, frequency:0}), false);
 });
 

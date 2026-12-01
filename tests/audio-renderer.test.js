@@ -10,8 +10,8 @@ test('renderer and server agree on phase defaults and validation', () => {
 test('beep mixes bounded oscillator gains and disconnects', () => {
  const nodes=[]; function node(){const n={disconnect(){this.disconnected=true},connect(){}};nodes.push(n);return n;}
  const values=[];
- const ctx={currentTime:3,destination:{},createGain(){return Object.assign(node(),{gain:{setValueAtTime(v){values.push(v)},linearRampToValueAtTime(v){values.push(v)}}})},createOscillator(){return Object.assign(node(),{frequency:{},start(){},stop(t){this.stopAt=t}})}};
- const handle=renderer.create(ctx,{...DEFAULT.begin,frequency:600,ratio:2,gain:.5},.6);
+ const ctx={currentTime:3,destination:{},createGain(){return Object.assign(node(),{gain:{setValueAtTime(v){values.push(v)},linearRampToValueAtTime(v){values.push(v)},exponentialRampToValueAtTime(v){values.push(v)}}})},createOscillator(){return Object.assign(node(),{frequency:{setValueAtTime(v){this.value=v}},start(){},stop(t){this.stopAt=t}})}};
+ const handle=renderer.create(ctx,{...DEFAULT.begin,frequency:600,ratio:2,duration:400,gain:.5},.6);
  assert.equal(handle.duration,400); assert.equal(nodes[1].frequency.value,600); assert.equal(nodes[3].frequency.value,1200); assert.equal(nodes[1].stopAt,3.4); assert.equal(Math.max(...values),.3);
  handle.dispose(); handle.dispose(); assert.ok(nodes.every(n=>n.disconnected));
 });

@@ -34,6 +34,7 @@
  }
  fields.forEach(k => $(k).addEventListener('input', () => { const out = $(k).parentElement.querySelector('output'); if (out) out.textContent = $(k).value; }));
  $('phase').onchange = load; $('preview-a').onclick = () => saved && preview(saved); $('preview-b').onclick = () => preview(form()); $('stop').onclick = stop; $('reset').onclick = () => setForm(renderer.defaults[$('phase').value]); $('restore').onclick = () => { const i = $('history').value; if (i !== '' && history[Number(i)] && renderer.valid(history[Number(i)].preset)) { setForm(history[Number(i)].preset); setStatus('Različica je naložena v predogled; za objavo izberite OK.'); } };
+ $('preview-original').onclick = () => preview(renderer.original);
  $('save').onclick = async () => {
   if (!saved) return; const path = api(), requestVersion = version, p = form(), serial = loading;
   if (!renderer.valid(p)) return setStatus('Neveljavne nastavitve');
