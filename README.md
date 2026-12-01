@@ -1,6 +1,6 @@
-# ⏱️ SSV Stoparica — PWA Stopwatch
+# ⏱️ SSV Stoparica — Web Stopwatch
 
-A professional Progressive Web App (PWA) stopwatch designed for Slovenian firefighter **SSV** (*spajanje sesalnega voda*) competitions. This application replaces traditional hardware displays and speakers with a mobile-first, high-precision timing system.
+A browser-based stopwatch designed for Slovenian firefighter **SSV** (*spajanje sesalnega voda*) competitions. This application replaces traditional hardware displays and speakers with a mobile-first, high-precision timing system.
 
 ---
 
@@ -10,7 +10,7 @@ A professional Progressive Web App (PWA) stopwatch designed for Slovenian firefi
 - **🔋 BLE Integration:** Seamlessly connects to wireless **ESP2** stop buttons via Web Bluetooth.
 - **🔊 Official Audio:** Integrated GZS (*Gasilska zveza Slovenije*) start signals for both Summer and Winter disciplines.
 - **📈 Rich Analytics:** Dynamic, responsive graphs and detailed statistics for tracking team performance.
-- **📱 PWA Ready:** Installable on Android and iOS. Works offline and stays awake during competition.
+- **📱 Browser-based:** No install required. Load the site while online; an open session can still time runs and retry saving queued results when the connection returns.
 - **💻 Desktop Optimized:** Full-width adaptive layout for large screens and tablets.
 - **👥 Multi-User:** Personal accounts to save results, PRs, and paired BLE devices.
 
@@ -50,7 +50,7 @@ Perfect for checking out the stats and history without having to record runs man
 
 ## 🛠️ Project Structure
 
-- `frontend/`: Vanilla JavaScript PWA (Zero frameworks for maximum performance).
+- `frontend/`: Browser interface built with vanilla HTML, CSS and JavaScript.
 - `backend/`: Node.js + Express API with SQLite persistence.
 - `esp2/`: Arduino firmware for the wireless BLE stop button.
 - `tools/`: Utility scripts for device provisioning and QR code generation.
