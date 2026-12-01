@@ -1,11 +1,11 @@
 // History exports use the same filtered data as the visible History view.
-const historyExportHeaders = ['id', 'ekipa', 'disciplina', 'cas_s', 'cas_format', 'datum'];
+const historyExportHeaders = ['ID', 'Ekipa', 'Disciplina', 'Čas (s)', 'Čas', 'Datum in ura'];
 
 function historyExportRows() {
   return getSortedHv(getHvFiltered()).map(r => [
     r.id, r.ekipa ?? '', r.disc ?? '',
     Number.isFinite(Number(r.ms)) && r.ms != null && r.ms !== '' ? Number(r.ms) / 1000 : '',
-    r.time ?? '', r.datum ?? ''
+    r.time ?? '', r.datumIso && !Number.isNaN(Date.parse(r.datumIso)) ? new Date(r.datumIso).toISOString() : (r.datum ?? '')
   ]);
 }
 
@@ -61,24 +61,69 @@ function historyXlsx(rows) {
   const xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
   const sheet = [historyExportHeaders, ...rows].map((row, i) => '<row r="' + (i + 1) + '">' + row.map((v, j) => {
     const ref = String.fromCharCode(65 + j) + (i + 1);
+    if (i > 0 && j === 5 && typeof v === 'string' && /^\d{4}-\d\d-\d\dT/.test(v) && !Number.isNaN(Date.parse(v))) return '<c r="' + ref + '" s="2"><v>' + (Date.parse(v) / 86400000 + 25569) + '</v></c>';
+    if (i === 0) return '<c r="' + ref + '" s="1" t="inlineStr"><is><t>' + historyXml(v) + '</t></is></c>';
     return typeof v === 'number' && Number.isFinite(v) ? '<c r="' + ref + '"><v>' + v + '</v></c>' : '<c r="' + ref + '" t="inlineStr"><is><t xml:space="preserve">' + historyXml(v ?? '') + '</t></is></c>';
   }).join('') + '</row>').join('');
   return historyZip([
-    ['[Content_Types].xml', xml + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>'],
+    ['[Content_Types].xml', xml + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>'],
     ['_rels/.rels', xml + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
     ['xl/workbook.xml', xml + '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="History" sheetId="1" r:id="rId1"/></sheets></workbook>'],
-    ['xl/_rels/workbook.xml.rels', xml + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>'],
-    ['xl/worksheets/sheet1.xml', xml + '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>' + sheet + '</sheetData></worksheet>']
+    ['xl/_rels/workbook.xml.rels', xml + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>'],
+    ['xl/styles.xml', xml + '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="dd.mm.yyyy hh:mm:ss"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="3"><xf xfId="0"/><xf xfId="0" fontId="1" applyFont="1"/><xf xfId="0" numFmtId="164" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>'],
+    ['xl/worksheets/sheet1.xml', xml + '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" state="frozen"/></sheetView></sheetViews><cols><col min="1" max="1" width="12" customWidth="1"/><col min="2" max="3" width="22" customWidth="1"/><col min="4" max="5" width="15" customWidth="1"/><col min="6" max="6" width="24" customWidth="1"/></cols><sheetData>' + sheet + '</sheetData><autoFilter ref="A1:F' + (rows.length + 1) + '"/></worksheet>']
   ]);
 }
+function historySheetsText(rows) {
+  return [historyExportHeaders, ...rows].map(row => row.map(v => {
+    let t = String(v ?? '').replace(/[\t\r\n]+/g, ' ');
+    if (typeof v !== 'number' && /^[\s]*[=+@-]/.test(t)) t = "'" + t;
+    return t;
+  }).join('\t')).join('\n');
+}
+function historySheets(rows) {
+  const clientId = document.querySelector('meta[name="google-client-id"]')?.content.trim();
+  if (clientId && window.google?.accounts?.oauth2) {
+    const popup = window.open('', '_blank');
+    if (!popup) { alert('Dovolite pojavna okna za Google Preglednice.'); return; }
+    const fail = msg => { popup.close(); alert(msg); };
+    try {
+      google.accounts.oauth2.initTokenClient({client_id: clientId, scope: 'https://www.googleapis.com/auth/drive.file',
+        error_callback: () => fail('Prijava v Google ni uspela.'),
+        callback: async token => {
+          if (!token.access_token) { fail('Dovoljenje za Google ni bilo odobreno.'); return; }
+          let id;
+          try {
+            const headers = {'Authorization': 'Bearer ' + token.access_token, 'Content-Type': 'application/json'};
+            const created = await fetch('https://sheets.googleapis.com/v4/spreadsheets', {method:'POST', headers, body:JSON.stringify({properties:{title:'SSV rezultati'}})});
+            if (!created.ok) throw new Error('Ustvarjanje ni uspelo.');
+            id = (await created.json()).spreadsheetId;
+            if (!id || !/^[a-zA-Z0-9_-]+$/.test(id)) throw new Error('Neveljaven odgovor Googla.');
+            const updated = await fetch('https://sheets.googleapis.com/v4/spreadsheets/' + id + '/values:batchUpdate', {method:'POST', headers, body:JSON.stringify({valueInputOption:'RAW',data:[{range:'A1',values:[historyExportHeaders,...rows]}]})});
+            if (!updated.ok) throw new Error('Vpis podatkov ni uspel.');
+            popup.location.href = 'https://docs.google.com/spreadsheets/d/' + id + '/edit';
+          } catch (e) {
+            if (id) { popup.location.href = 'https://docs.google.com/spreadsheets/d/' + id + '/edit'; alert('Preglednica je ustvarjena, vendar podatkov ni bilo mogoče vpisati.'); }
+            else fail('Google Preglednic ni bilo mogoče ustvariti.');
+          }
+        }}).requestAccessToken();
+    } catch (e) { fail('Prijava v Google ni uspela.'); }
+    return;
+  }
+  const text = historySheetsText(rows);
+  const box = document.getElementById('historySheetsFallback');
+  const area = document.getElementById('historySheetsRows');
+  area.value = text;
+  box.hidden = false;
+  area.focus(); area.select();
+  if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).catch(() => {});
+  window.open('https://docs.google.com/spreadsheets/u/0/', '_blank', 'noopener');
+}
 function historyExport(format) {
-  if (format === 'pdf') { window.print(); return; }
   const rows = historyExportRows();
   if (format === 'xlsx') historyDownload(historyXlsx(rows), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'ssv-rezultati.xlsx');
-  else if (format === 'csv' || format === 'sheets') {
-    historyDownload(historyCsv(rows), 'text/csv;charset=utf-8', format === 'sheets' ? 'ssv-rezultati-sheets.csv' : 'ssv-rezultati.csv');
-    if (format === 'sheets' && typeof showToast === 'function') showToast('CSV uvozite v Google Preglednice prek Datoteka → Uvozi.');
-  }
+  else if (format === 'csv') historyDownload(historyCsv(rows), 'text/csv;charset=utf-8', 'ssv-rezultati.csv');
+  else if (format === 'sheets') historySheets(rows);
 }
 function initHistoryExports() {
   document.addEventListener('click', event => {

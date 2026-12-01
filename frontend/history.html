@@ -2,6 +2,7 @@
 <html lang="sl">
 <head>
 <meta charset="UTF-8"/>
+<meta name="google-client-id" content=""/>
 <meta name="robots" content="noindex"/>
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
 <meta name="theme-color" content="#080808"/>
@@ -26,7 +27,7 @@
     </div>
     <div class="topbar-actions">
       <button class="ico-btn" id="hvDeleteBtn" onclick="deleteSelected()" title="Izbriši izbrano" style="color:var(--danger);display:none">&#128465;</button>
-      <details class="hv-export-menu"><summary>Izvoz</summary><div class="hv-export-options"><button type="button" data-history-export="csv">CSV</button><button type="button" data-history-export="xlsx">Excel</button><button type="button" data-history-export="sheets">Google Sheets</button><button type="button" data-history-export="pdf">PDF</button></div></details>
+      <details class="hv-export-menu"><summary>Izvoz</summary><div class="hv-export-options"><button type="button" data-history-export="csv">CSV</button><button type="button" data-history-export="xlsx">Excel</button><button type="button" data-history-export="sheets">Google Sheets</button></div></details>
       <button class="ico-btn" onclick="historyBack()" title="Nazaj">&#11013;</button>
     </div>
   </div>
@@ -145,8 +146,15 @@
   </div>
 </div>
 
+<section id="historySheetsFallback" class="history-sheets-fallback" hidden>
+  <strong>Google Preglednice</strong><p>V novi preglednici izberite celico A1 in prilepite vrstice (Ctrl+V). Če kopiranje ni uspelo, spodnje besedilo označite in kopirajte (Ctrl+C).</p>
+  <a href="https://docs.google.com/spreadsheets/u/0/" target="_blank" rel="noopener">Odpri Google Preglednice</a>
+  <textarea id="historySheetsRows" aria-label="Vrstice za kopiranje" readonly></textarea>
+  <button type="button" onclick="document.getElementById('historySheetsFallback').hidden=true">Zapri</button>
+</section>
 <div class="toast" id="toast"></div>
 
+<script async src="https://accounts.google.com/gsi/client"></script>
 <script src="error-guard.js"></script>
 <script src="js/history-chart.js"></script>
 <script src="js/history-export.js"></script>
