@@ -38,7 +38,7 @@ The fastest way to get up and running is using Docker Compose.
 
 ## Local review preview
 
-Use a separate Compose project and the preview override to keep this copy on your computer only. It has its own SQLite volume; it does not use a production database. Put a randomly generated `JWT_SECRET` in `.env`, then run:
+Use a separate Compose project and the preview override to keep this copy on your computer only. It has its own SQLite volume; it does not use a production database. Put a randomly generated `JWT_SECRET` and a private, unique `ADMIN_PASSWORD` in `.env` (optionally set `ADMIN_EMAIL`; preview defaults to `admin@ssv.test`), then run:
 
 ```bash
 docker compose -p ssv-local-review -f docker-compose.yml -f docker-compose.preview.yml up -d --build --wait
@@ -50,13 +50,15 @@ Open `http://localhost:8742/`. For a phone or tablet layout on the same computer
 
 ## 🧪 Testing & Accounts
 
-To help you explore the application immediately, the database is automatically seeded with two pre-created accounts:
+Normal startup creates **no accounts**. Registration creates ordinary users. For an initial administrator, explicitly set `SSV_BOOTSTRAP_ADMIN=1`, `ADMIN_EMAIL`, and a strong, unique `ADMIN_PASSWORD` in the deployment environment before startup. Both values are required; missing values prevent startup. Compose passes these variables to the backend. Remove the bootstrap flag and password from the deployment configuration after provisioning. Restarting with bootstrap enabled never changes an existing account's role or password, including an ordinary user with the configured email; use an existing administrator to manage roles instead. Changing the environment password does not rotate an existing account password.
 
-### 👤 Demo User
-Perfect for checking out the stats and history without having to record runs manually.
-- **Login:** `test@ssv.test`
-- **Password:** `test1234`
-- **Data:** The local review override seeds 60 sample runs across dates, teams and both disciplines when the demo account has no runs.
+The local-only preview override explicitly enables bootstrap and demo fixtures. It requires the private `ADMIN_PASSWORD` described above and creates the admin only if that email is absent. It also creates a demo user (`test@ssv.test`, password `test1234`) and 60 sample runs when that user has no runs. These publicly known demo credentials are **only for isolated preview**; never enable `SSV_PREVIEW_FIXTURES=1` on a production database or expose the preview publicly. Existing accounts and their passwords are not overwritten.
+
+### Migration and credential rotation
+
+Updating the application does not remove or change any existing accounts, roles, passwords, or runs. Previous versions may already have created `admin@ssv.test` with the publicly known `admin-password`, `test@ssv.test` with `test1234`, or elevated an existing account. Treat these accounts as compromised: using a trusted administrator, audit all users and admin roles, revoke unintended access, and delete or secure the demo account after preserving any needed data. Rotate affected passwords through the application or a controlled administrator recovery procedure; review active access and rotate the `JWT_SECRET` separately if token invalidation is needed. Take a verified backup before administrative changes. This update alone does not remediate previously provisioned credentials.
+
+For local API tests, point `node tools/test-api.js [BASE_URL]` only at an isolated test instance: it creates and deletes test accounts. Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` privately in the environment to exercise privileged checks; without a password those checks are skipped. Set `SSV_PREVIEW_FIXTURES=1` for the demo-account checks. Never pass a password as a command argument or commit it to source control. Seed safety tests: `node --test tests/seed-safety.test.js` after installing backend dependencies.
 
 ---
 

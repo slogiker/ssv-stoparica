@@ -15,6 +15,9 @@ services:
     build: ./backend
     environment:
       - JWT_SECRET=${JWT_SECRET:-dev-secret-ssv-stoparica-change-in-prod}
+      - SSV_BOOTSTRAP_ADMIN=${SSV_BOOTSTRAP_ADMIN:-0}
+      - ADMIN_EMAIL=${ADMIN_EMAIL:-}
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD:-}
       - PORT=4827
       - DB_PATH=/app/data/stoparica.db
     volumes:

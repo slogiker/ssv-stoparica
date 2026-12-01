@@ -8,3 +8,6 @@ services:
     environment:
       JWT_SECRET: ${JWT_SECRET:?Set a private JWT_SECRET for this preview}
       SSV_PREVIEW_FIXTURES: '1'
+      SSV_BOOTSTRAP_ADMIN: '1'
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@ssv.test}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set a private ADMIN_PASSWORD for this preview}

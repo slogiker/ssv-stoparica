@@ -61,9 +61,12 @@ app.use((err, req, res, next) => {
   res.status(status).json({ napaka: err.message || 'Interna napaka strežnika.' });
 });
 
-app.listen(PORT, () => {
-  console.log(`SSV Stoparica backend running on port ${PORT}`);
-  const { seedDemo } = require('./seed-demo');
-  const db = require('./db');
-  seedDemo(db).catch(e => console.error('[seed-demo] failed:', e.message));
+// Provision before accepting traffic; invalid bootstrap configuration fails closed.
+const { seedDemo } = require('./seed-demo');
+const db = require('./db');
+seedDemo(db).then(() => {
+  app.listen(PORT, () => console.log(`SSV Stoparica backend running on port ${PORT}`));
+}).catch(() => {
+  console.error('[fatal] Account provisioning failed; check bootstrap configuration.');
+  process.exit(1);
 });
