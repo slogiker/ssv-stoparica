@@ -222,4 +222,4 @@
 .setting-column { flex-direction:column; align-items:stretch; gap:6px; }
 .cue-previews { display:flex; flex-wrap:wrap; gap:8px; }
 .cue-previews .setting-select { flex:1 1 115px; min-height:40px; }
-.cue-previews [data-pause][aria-pressed="true"] { border-color:var(--acc); color:var(--acc); }
+.cue-previews [data-pause][aria-pressed="true"], .cue-previews [data-duration][aria-pressed="true"] { border-color:var(--acc); color:var(--acc); }

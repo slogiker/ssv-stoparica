@@ -52,3 +52,38 @@ test('cancelling during pause clears scheduled start', () => {
   assert.equal(a.run('_pripravaPauseTimeout'), null);
   assert.equal(a.run('soundPlaying'), false);
 });
+
+test('preparation duration is independent per discipline and uses match defaults', () => {
+  const a = app();
+  a.run("setDisc('zimska')");
+  assert.equal(a.run('getPripravaDuration()'), 60);
+  a.run('setPripravaDuration(425)');
+  assert.equal(a.run('getPripravaDuration()'), 425);
+  a.run("setDisc('letna')");
+  assert.equal(a.run('getPripravaDuration()'), 180);
+  a.run('setPripravaDuration(15)');
+  a.run("setDisc('zimska')");
+  assert.equal(a.run('getPripravaDuration()'), 425);
+  assert.equal(app(a.store).run("setDisc('zimska'); getPripravaDuration()"), 425);
+  a.run('resetPripravaDuration()');
+  assert.equal(a.run('getPripravaDuration()'), 60);
+  assert.equal(a.run('pripravaPauseSeconds'), 2.5);
+});
+
+test('timer uses configured preparation duration on both displays', async () => {
+  const a = app();
+  a.run("setDisc('zimska'); setPripravaDuration(425); pripravaOn = true; unlockAudio = () => {}; vibrate = () => {}; previewPrepCue = () => {};");
+  await a.run('handleStart()');
+  assert.equal(a.elements.timerMain.textContent, '07:05');
+  assert.equal(a.elements.lsTimer.textContent, '07:05');
+});
+
+test('duration input is bounded and malformed storage falls back', () => {
+  const a = app({ssv_priprava_duration_zimska:'garbage'});
+  a.run("setDisc('zimska')");
+  assert.equal(a.run('getPripravaDuration()'), 60);
+  a.run('setPripravaDuration(10000)');
+  assert.equal(a.run('getPripravaDuration()'), 600);
+  a.run('setPripravaDuration(-1)');
+  assert.equal(a.run('getPripravaDuration()'), 15);
+});

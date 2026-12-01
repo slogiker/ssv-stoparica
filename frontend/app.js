@@ -55,12 +55,6 @@ function initApp() {
     if (stateEl) stateEl.textContent = pripravaOn ? 'ON' : 'OFF';
   }
 
-  if (pripravaOn) {
-    const durata = discipline === 'letna' ? '3:00' : '1:00';
-    const desc = document.getElementById('pripravaDesc');
-    if (desc) desc.textContent = 'Odštevalnik ' + durata + ' (' + discipline + ')';
-  }
-
   if (typeof setDisplay === 'function') setDisplay(0, '');
 
   // Restore last run and PR strips from local cache on init (instant)

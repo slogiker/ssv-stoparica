@@ -23,6 +23,7 @@
 
 <!-- ── LANDSCAPE VIEW ── -->
 <div class="landscape-view">
+  <div class="landscape-prep">Priprava orodja: <span id="lsPripravaDurationDisplay">1:00</span></div>
   <div class="landscape-timer" id="lsTimer">00:00<span style="font-size:.45em;opacity:.5">.00</span></div>
   <div style="display:flex;gap:16px;justify-content:center;align-items:center;width:100%;max-width:480px">
     <button class="landscape-start" id="lsStartBtn" onclick="handleStart()" aria-label="Začni merjenje">▶ START</button>
@@ -105,7 +106,7 @@
       <button class="btn-stop"  id="stopBtn"  onclick="handleStop()"  disabled aria-label="Ustavi merjenje">■ STOP</button>
       <button class="btn-reset" id="resetBtn" onclick="handleReset()" disabled aria-label="Ponastavi uro">↺ RESET</button>
     </div>
-    <button class="btn-priprava" id="pripravaBtn" onclick="togglePriprava()" aria-label="Preklopi pripravo orodja">⏲ PRIPRAVA <span id="pripravaBtnState">OFF</span></button>
+    <button class="btn-priprava" id="pripravaBtn" onclick="togglePriprava()" aria-label="Preklopi pripravo orodja">⏲ PRIPRAVA <span id="pripravaBtnState">OFF</span> · <span id="pripravaDurationDisplay">1:00</span></button>
   </div>
 
 </div>
@@ -153,6 +154,20 @@
           <div class="setting-desc" id="pripravaDesc">Odštevalnik pred startom</div>
         </div>
         <div class="tog" id="pripravaTog" onclick="togglePriprava()"></div>
+      </div>
+
+      <div class="setting-row setting-column">
+        <label class="setting-name" for="pripravaDuration">Trajanje priprave orodja (sekunde)</label>
+        <div class="setting-desc" id="pripravaDurationHelp">15–600 s; posebej za vsako disciplino. Tekmovalno: zimska 60 s, letna 180 s.</div>
+        <input class="setting-select" id="pripravaDuration" type="number" min="15" max="600" step="1" inputmode="numeric" aria-describedby="pripravaDurationHelp" onchange="setPripravaDuration(this.value)" />
+        <div class="cue-previews" role="group" aria-label="Hitre nastavitve trajanja priprave">
+          <button type="button" class="setting-select" data-duration="15" onclick="setPripravaDuration(15)">15 s</button>
+          <button type="button" class="setting-select" data-duration="60" onclick="setPripravaDuration(60)">1 min</button>
+          <button type="button" class="setting-select" data-duration="180" onclick="setPripravaDuration(180)">3 min</button>
+          <button type="button" class="setting-select" data-duration="300" onclick="setPripravaDuration(300)">5 min</button>
+          <button type="button" class="setting-select" data-duration="600" onclick="setPripravaDuration(600)">10 min</button>
+          <button type="button" class="setting-select" onclick="resetPripravaDuration()">Tekmovalna privzeta</button>
+        </div>
       </div>
 
       <div class="setting-row setting-column">

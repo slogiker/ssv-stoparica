@@ -153,7 +153,7 @@ async function handleStart() {
   setStopButtonState(false); // allow cancel at any point
 
   if (pripravaOn) {
-    const totalMs = (discipline === 'letna' ? 180 : 60) * 1000;
+    const totalMs = getPripravaDuration() * 1000;
     previewPrepCue('begin');
     document.getElementById('timerLabel').textContent = 'PRIPRAVA ORODJA';
     _pripravaEnd = Date.now() + totalMs;

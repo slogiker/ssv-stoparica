@@ -25,6 +25,14 @@ let _bleConfirmResolve = null;
 
 // Audio and Preparation state
 let soundPlaying = false;
+const PRIPRAVA_DEFAULTS = { zimska: 60, letna: 180 };
+function normalizePripravaDuration(value, d = discipline) {
+  if (value === null || String(value).trim() === '' || !Number.isFinite(Number(value))) return PRIPRAVA_DEFAULTS[d];
+  return Math.round(Math.max(15, Math.min(600, Number(value))));
+}
+function getPripravaDuration() {
+  return normalizePripravaDuration(localStorage.getItem('ssv_priprava_duration_' + discipline));
+}
 const DEFAULT_PRIPRAVA_PAUSE = 2.5;
 function normalizePripravaPause(value) {
   if (value === null || String(value).trim() === '' || !Number.isFinite(Number(value))) return DEFAULT_PRIPRAVA_PAUSE;
