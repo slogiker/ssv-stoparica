@@ -89,6 +89,10 @@ function initApp() {
 
   // Logged-in startup sync & silent token refresh
   if (authToken) {
+    if (typeof checkMigration === 'function') {
+      try { checkMigration(); }
+      catch { showToast('Lokalnih rezultatov ni bilo mogoče prebrati.'); }
+    }
     if (typeof syncRunsFromServer === 'function') syncRunsFromServer();
     if (typeof flushOfflineQueue === 'function') flushOfflineQueue();
 

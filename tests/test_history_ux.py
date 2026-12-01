@@ -43,6 +43,55 @@ class HistoryUX(unittest.TestCase):
         self.assertEqual(self.page.locator('.hv-run-item').count(), 1)
         self.assertEqual(self.errors, [])
 
+    def test_guest_import_survives_reload_after_server_saves_but_response_fails(self):
+        token = 'header.eyJpZCI6MX0.signature'
+        self.page.route('**/api/auth/login', lambda r: r.fulfill(json={'token': token, 'ime': 'Fixture'}))
+        self.page.route('**/api/devices', lambda r: r.fulfill(json=[]))
+        saved = {}
+        attempted = []
+
+        def runs(route):
+            if route.request.method != 'POST':
+                return route.fulfill(json=list(saved.values()))
+            data = route.request.post_data_json
+            key = data.get('request_id') or f'unkeyed-{len(attempted)}'
+            attempted.append(key)
+            row = saved.setdefault(key, {**data, 'id': len(saved) + 1, 'datum': '2026-01-01T10:00:00Z'})
+            if len(attempted) == 1:
+                return route.fulfill(status=500, json={'napaka': 'Response relay failed after commit'})
+            return route.fulfill(json=row)
+
+        self.page.route('**/api/runs', runs)
+        self.page.add_init_script("""sessionStorage.setItem('ssv_bwarn', '1');
+          if (!sessionStorage.getItem('seeded')) {
+            localStorage.setItem('ssv_h', JSON.stringify([{id:1, ms:12000, disc:'zimska', ekipa:'A'}]));
+            sessionStorage.setItem('seeded', '1');
+          }""")
+        self.page.goto(self.url + '/')
+        self.page.evaluate("() => { void doLogin('fixture', 'fixture'); }")
+        self.page.get_by_role('button', name='Da, prenesi').click()
+        self.page.wait_for_function("document.body.textContent.includes('rezultatov čaka na prenos')")
+        self.page.reload()
+        self.page.get_by_role('button', name='Da, prenesi').click()
+        self.page.wait_for_function("!localStorage.getItem('ssv_pending_import_1')")
+        self.assertEqual(len(attempted), 2)
+        self.assertEqual(len(saved), 1)
+        self.assertEqual(self.errors, [])
+
+    def test_stale_unauthorized_request_does_not_refresh_as_current_account(self):
+        self.page.route('**/api/runs', lambda r: r.fulfill(status=401, json={}))
+        self.page.goto(self.url + '/history.html')
+        refresh_requests = []
+        self.page.route('**/api/auth/refresh', lambda r: (refresh_requests.append(r.request), r.fulfill(json={'token':'new-token'})))
+        status = self.page.evaluate("""async () => {
+          localStorage.setItem('ssv_token', 'other-account');
+          const r = await fetch('/api/runs', {method:'POST', headers:{Authorization:'Bearer old-account'}});
+          return r.status;
+        }""")
+        self.assertEqual(status, 401)
+        self.assertEqual(refresh_requests, [])
+        self.assertEqual(self.page.evaluate("localStorage.getItem('ssv_token')"), 'other-account')
+
     def test_batch_partial_failure_and_cancel(self):
         self.page.add_init_script("localStorage.setItem('ssv_token','test');")
         self.page.route('**/api/runs', lambda route: route.fulfill(json=[{'id':i,'datum':'2026-01-01T10:00:00Z','cas_s':12,'disciplina':'zimska','ekipa':'A'} for i in [1,2]]))

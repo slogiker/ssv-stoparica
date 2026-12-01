@@ -1,60 +1,93 @@
 // SSV Stoparica - Authentication, Profile, Migration, and Server Sync
 
-let _migrationResolve = null;
+let migrationPrompt = null;
+
+function readMigrationRows(key) {
+  const rows = JSON.parse(localStorage.getItem(key) || '[]');
+  if (!Array.isArray(rows)) throw new Error('Lokalnih rezultatov ni bilo mogoče prebrati.');
+  return rows;
+}
+
+function stageGuestRuns(token) {
+  const stored = readMigrationRows('ssv_h');
+  if (!stored.length) return;
+  const ownerId = offlineOwner(token);
+  if (!ownerId) throw new Error('Lokalnih rezultatov ni bilo mogoče pripraviti za prenos.');
+  const key = `ssv_pending_import_${ownerId}`;
+  // Persist IDs separately from the account cache before any POST or sync.
+  const pending = readMigrationRows(key).concat(stored.map(run => ({ run, requestId: crypto.randomUUID() })));
+  localStorage.setItem(key, JSON.stringify(pending));
+  localStorage.removeItem('ssv_h');
+  history = [];
+}
 
 function checkMigration() {
-  const stored = JSON.parse(localStorage.getItem('ssv_h') || '[]');
-  if (!stored.length) return;
+  const ownerId = authToken && offlineOwner(authToken);
+  if (!ownerId) return;
+  const key = `ssv_pending_import_${ownerId}`;
+  const pending = readMigrationRows(key);
+  if (!pending.length) return;
+  if (migrationPrompt) return migrationPrompt.promise;
   const textEl = document.getElementById('migrationText');
-  if (textEl) {
-    textEl.textContent = `Našli smo ${stored.length} shranjenih rezultatov iz tega tedna. Jih želite prenesti na svoj račun?`;
-  }
+  if (textEl) textEl.textContent = `Našli smo ${pending.length} lokalno shranjenih rezultatov. Jih želite prenesti na svoj račun?`;
   const modal = document.getElementById('migrationModal');
   if (modal) modal.classList.add('open');
-  return new Promise(resolve => { _migrationResolve = resolve; });
+  let done;
+  const promise = new Promise(resolve => { done = resolve; });
+  migrationPrompt = { ownerId, key, promise, done };
+  return promise;
 }
 
 async function resolveMigration(confirm) {
+  const prompt = migrationPrompt;
+  if (!prompt || prompt.busy) return;
+  prompt.busy = true;
   const modal = document.getElementById('migrationModal');
   if (modal) modal.classList.remove('open');
-  if (confirm) {
-    const stored = JSON.parse(localStorage.getItem('ssv_h') || '[]');
-    const failed = [];
-    for (const item of stored) {
+  const token = authToken;
+  try {
+    if (!confirm || !token || offlineOwner(token) !== prompt.ownerId) return;
+    for (const { run, requestId } of readMigrationRows(prompt.key)) {
+      if (authToken !== token) break;
       try {
         await apiPost('/runs', {
-          ekipa: item.ekipa,
-          disciplina: item.disc,
-          cas_s: parseFloat((item.ms / 1000).toFixed(3))
-        });
-      } catch { failed.push(item); }
+          ekipa: run.ekipa,
+          disciplina: run.disc,
+          cas_s: parseFloat((run.ms / 1000).toFixed(3)),
+          request_id: requestId
+        }, token);
+      } catch { continue; }
+      const remaining = readMigrationRows(prompt.key).filter(item => item.requestId !== requestId);
+      if (remaining.length) localStorage.setItem(prompt.key, JSON.stringify(remaining));
+      else localStorage.removeItem(prompt.key);
     }
-    if (failed.length) {
-      localStorage.setItem('ssv_h', JSON.stringify(failed));
-      showToast(`Napaka pri prenosu ${failed.length} vnosov.`);
-    } else {
-      localStorage.removeItem('ssv_h');
-      showToast('Rezultati uspešno preneseni.');
+    if (authToken === token) {
+      const left = readMigrationRows(prompt.key).length;
+      showToast(left ? `${left} rezultatov čaka na prenos. Osvežite stran za ponovni poskus.` : 'Rezultati uspešno preneseni.');
+      syncRunsFromServer();
     }
-    syncRunsFromServer();
-  } else {
-    localStorage.removeItem('ssv_h');
-    showToast('Lokalni rezultati izbrisani.');
+  } catch {
+    showToast('Prenosa ni bilo mogoče dokončati. Poskusite znova.');
+  } finally {
+    migrationPrompt = null;
+    prompt.done();
   }
-  if (_migrationResolve) { _migrationResolve(); _migrationResolve = null; }
 }
 
 async function doLogin(login, geslo) {
   try {
     const data = await apiPost('/auth/login', { login, geslo });
+    if (!authToken) stageGuestRuns(data.token);
     authToken = data.token;
     currentUser = data.ime;
     localStorage.setItem('ssv_token', authToken);
     localStorage.setItem('ssv_user', currentUser);
     closeAuthModal();
-    await checkMigration();
+    const migration = checkMigration();
+    await migration;
+    if (authToken !== data.token) return;
     updateAuthUI();
-    showToast('Dobrodošel, ' + currentUser + '!');
+    if (!migration) showToast('Dobrodošel, ' + currentUser + '!');
     syncRunsFromServer();
     await fetchDevices();
     if (!bleChar && !_isConnecting && typeof bleAutoConnect === 'function') {
@@ -69,14 +102,17 @@ async function doLogin(login, geslo) {
 async function doRegister(ime, email, geslo) {
   try {
     const data = await apiPost('/auth/register', { ime, email, geslo });
+    if (!authToken) stageGuestRuns(data.token);
     authToken = data.token;
     currentUser = data.ime;
     localStorage.setItem('ssv_token', authToken);
     localStorage.setItem('ssv_user', currentUser);
     closeAuthModal();
-    await checkMigration();
+    const migration = checkMigration();
+    await migration;
+    if (authToken !== data.token) return;
     updateAuthUI();
-    showToast('Registracija uspešna. Dobrodošel, ' + currentUser + '!');
+    if (!migration) showToast('Registracija uspešna. Dobrodošel, ' + currentUser + '!');
     syncRunsFromServer();
     await fetchDevices();
     if (!bleChar && !_isConnecting && typeof bleAutoConnect === 'function') {
@@ -89,6 +125,7 @@ async function doRegister(ime, email, geslo) {
 }
 
 function doLogout() {
+  resolveMigration(false);
   authToken = null;
   currentUser = null;
   localStorage.removeItem('ssv_token');
