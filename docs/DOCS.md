@@ -2,10 +2,10 @@
 
 ## Overview
 
-SSV Stoparica is a Progressive Web App (PWA) used by SSV (spajanje sesalnega voda) firefighter competition trainers to precisely time runs. A phone running the app replaces the traditional hardware display/speaker combination.
+SSV Stoparica is a web stopwatch used by SSV (spajanje sesalnega voda) firefighter competition trainers to precisely time runs. A phone running the site replaces the traditional hardware display/speaker combination.
 
 **Key design decisions:**
-- Vanilla JS, no framework — runs offline, installable as PWA
+- Vanilla JS, no framework or installation required
 - ESP2 wireless stop button communicates over BLE (Web Bluetooth API)
 - Backend is optional — guests store results locally, logged-in users sync to SQLite
 - Audio gate — timer only starts once the GZS start sound fully plays
@@ -19,7 +19,7 @@ SSV Stoparica is a Progressive Web App (PWA) used by SSV (spajanje sesalnega vod
         │
         │  BLE notify (0x01)
         ▼
-[PWA on Android phone]  ←→  [Node.js + Express API]
+[Browser on Android phone]  ←→  [Node.js + Express API]
                                       │
                                   [SQLite DB]
                                       │
@@ -32,7 +32,7 @@ SSV Stoparica is a Progressive Web App (PWA) used by SSV (spajanje sesalnega vod
 
 | Layer | Technology |
 |-------|-----------|
-| Frontend | Vanilla HTML/CSS/JS, PWA (manifest + service worker) |
+| Frontend | Vanilla HTML/CSS/JS in the browser |
 | Backend | Node.js 20 + Express 4 |
 | Database | SQLite via `better-sqlite3` (sync API) |
 | Auth | JWT (7-day expiry) + bcrypt (12 rounds) |
@@ -331,11 +331,11 @@ Dev account: `test / test`
 
 ---
 
-## PWA — Offline & Installability
+## Browser loading and retired PWA
 
-- `manifest.json` — enables "Add to Home Screen" on Android/iOS
-- `sw.js` — service worker (caches static assets for offline use)
-- GZS audio files are embedded as base64 in `app.js` — no external fetch needed, works offline
+- Open the site online in a supported browser. Offline page loads are no longer supported; an already-open timer can continue and retry queued run uploads after reconnecting.
+- GZS audio is embedded in `sounds.js` and needs no external fetch once loaded.
+- Keep `/sw.js` served as JavaScript at its original URL so returning browsers can update to the retirement worker. It stops intercepting requests, drops legacy SSV caches and unregisters itself without clearing browser settings or runs. There is no forced reload during a run. Reopen or refresh the site between runs if the first visit still shows the old version; remove the old home-screen icon separately if desired.
 
 ---
 

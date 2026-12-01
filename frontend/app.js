@@ -110,11 +110,6 @@ function initApp() {
 
   if (typeof startWatchdog === 'function') startWatchdog();
 
-  // Service worker registration (offline/installable PWA)
-  if ('serviceWorker' in navigator && location.hostname !== 'localhost') {
-    navigator.serviceWorker.register('/sw.js').catch(e => console.warn('SW:', e));
-  }
-
   // Initial startup BLE connection
   (async () => {
     if (authToken && typeof fetchDevices === 'function') {
