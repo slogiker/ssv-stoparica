@@ -22,11 +22,30 @@ async function seedDemo(db) {
   const test = db.prepare("SELECT id FROM users WHERE email = ?").get(testEmail);
   if (!test) {
     const testHash = await bcrypt.hash(testPass, 12);
-    const { lastInsertRowid: userId } = db.prepare(
+    db.prepare(
       "INSERT INTO users (ime, email, geslo_hash) VALUES ('test', ?, ?)"
     ).run(testEmail, testHash);
     console.log('[seed-demo] Created test user.');
   }
+
+  if (process.env.SSV_PREVIEW_FIXTURES === '1') {
+    const user = db.prepare("SELECT id FROM users WHERE email = ? AND role = 'user'").get(testEmail);
+    if (user) seedPreviewRuns(db, user.id);
+  }
+}
+
+function seedPreviewRuns(db, userId) {
+  const teams = ['Člani A', 'Člani B', 'Članice A', 'Mladinci'];
+  const counts = db.prepare('SELECT COUNT(*) AS count FROM runs WHERE user_id = ?');
+  const insert = db.prepare('INSERT INTO runs (user_id, ekipa, disciplina, cas_s, datum) VALUES (?, ?, ?, ?, ?)');
+  db.transaction(() => {
+    if (counts.get(userId).count) return;
+    const now = Date.now();
+    for (let i = 0; i < 60; i++) {
+      const date = new Date(now - i * 18 * 3600000).toISOString();
+      insert.run(userId, teams[i % teams.length], i % 3 === 0 ? 'letna' : 'zimska', 26 + ((i * 197) % 1331) / 100, date);
+    }
+  })();
 }
 
 module.exports = { seedDemo };

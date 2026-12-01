@@ -36,6 +36,18 @@ The fastest way to get up and running is using Docker Compose.
 
 ---
 
+## Local review preview
+
+Use a separate Compose project and the preview override to keep this copy on your computer only. It has its own SQLite volume; it does not use a production database. Put a randomly generated `JWT_SECRET` in `.env`, then run:
+
+```bash
+docker compose -p ssv-local-review -f docker-compose.yml -f docker-compose.preview.yml up -d --build --wait
+```
+
+Open `http://localhost:8742/`. For a phone or tablet layout on the same computer, use the browser's responsive design mode. To stop the preview without deleting its data, run the same Compose command with `down` instead of `up -d --build --wait` (do not add `-v`).
+
+---
+
 ## 🧪 Testing & Accounts
 
 To help you explore the application immediately, the database is automatically seeded with two pre-created accounts:
@@ -44,7 +56,7 @@ To help you explore the application immediately, the database is automatically s
 Perfect for checking out the stats and history without having to record runs manually.
 - **Login:** `test@ssv.test`
 - **Password:** `test1234`
-- **Data:** Pre-loaded with 50+ realistic timing results across different dates and disciplines.
+- **Data:** The local review override seeds 60 sample runs across dates, teams and both disciplines when the demo account has no runs.
 
 ---
 
