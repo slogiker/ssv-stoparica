@@ -161,23 +161,34 @@ function updateAuthUI() {
 }
 
 let _syncRunsRetryTimer = null;
+let _syncRunsSequence = 0;
 async function syncRunsFromServer() {
   if (!authToken) return;
+  const token = authToken;
+  const sequence = ++_syncRunsSequence;
+  const initialEntries = new Set(history);
   try {
     const runs = await apiGet('/runs');
-    if (_syncRunsRetryTimer) { clearTimeout(_syncRunsRetryTimer); _syncRunsRetryTimer = null; }
-    history = runs.map((r) => {
+    if (authToken !== token || sequence !== _syncRunsSequence) return;
+    const serverHistory = runs.map((r) => {
       const iso = r.datum.replace(' ', 'T');
+      const date = new Date(/[zZ]$|[+-]\d\d:\d\d$/.test(iso) ? iso : iso + 'Z');
       return {
         id: r.id,
-        datum: new Date(iso + 'Z').toLocaleString('sl-SI'),
-        datumIso: new Date(iso + 'Z').toISOString(),
+        datum: date.toLocaleString('sl-SI'),
+        datumIso: date.toISOString(),
         ekipa: r.ekipa || '-',
         disc: r.disciplina,
         ms: Math.round(r.cas_s * 1000),
         time: fmtFull(Math.round(r.cas_s * 1000))
       };
     });
+    const queue = typeof readOfflineQueue === 'function' ? readOfflineQueue() : [];
+    const owner = typeof offlineOwner === 'function' ? offlineOwner(token) : null;
+    const pendingIds = new Set((queue || []).filter(item => owner && item.ownerId === owner).map(item => item._localId));
+    const added = history.filter(r => !initialEntries.has(r) || pendingIds.has(r.id) || r._ts);
+    history = [...added.filter(r => !serverHistory.some(s => s.id === r.id && s.ms === r.ms && s.ekipa === r.ekipa && s.disc === r.disc && Math.abs(Date.parse(s.datumIso) - Date.parse(r.datumIso)) < 5000)), ...serverHistory];
+    if (_syncRunsRetryTimer) { clearTimeout(_syncRunsRetryTimer); _syncRunsRetryTimer = null; }
     localStorage.setItem('ssv_h', JSON.stringify(history));
     const prRun = history.reduce((best, r) => (!best || r.ms < best.ms) ? r : best, null);
     if (prRun) {
@@ -194,6 +205,7 @@ async function syncRunsFromServer() {
       if (lastStrip) lastStrip.style.opacity = '1';
     }
   } catch (e) {
+    if (authToken !== token || sequence !== _syncRunsSequence) return;
     console.warn('Runs sync paused/failed:', e.message);
     const isTransient = e.message === _TRANSIENT_MSG ||
                         e instanceof TypeError || 

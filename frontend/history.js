@@ -16,6 +16,7 @@ if (!darkOn) document.body.classList.add('light');
 
 // ── RUNS STATE ──
 let runs = [];   // { id, datum, ekipa, disc, ms, time }
+let runsLoadFailed = false;
 
 // ── UTILS ──
 function fmt(ms) {
@@ -49,10 +50,10 @@ function parseDateSafe(val) {
   if (val instanceof Date) return isNaN(val.getTime()) ? new Date() : val;
   if (typeof val === 'number') return new Date(val);
   const s = String(val).trim();
-  let d = new Date(s);
-  if (!isNaN(d.getTime())) return d;
-  const sIso = s.replace(' ', 'T');
-  d = new Date(sIso.endsWith('Z') ? sIso : sIso + 'Z');
+  // SQLite timestamps without a timezone are UTC, just like ISO timestamps from the API.
+  const normalized = /^\d{4}-\d\d-\d\d[ T]/.test(s) ? s.replace(' ', 'T') : s;
+  const zoned = /^\d{4}-\d\d-\d\dT/.test(normalized) && !/[zZ]$|[+-]\d\d:\d\d$/.test(normalized) ? normalized + 'Z' : normalized;
+  let d = new Date(zoned);
   if (!isNaN(d.getTime())) return d;
   const m = s.match(/^(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})(?:[,\s]+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/);
   if (m) {
@@ -75,6 +76,7 @@ async function loadRuns() {
       const r = await fetch(API + '/runs', { headers: { 'Authorization': 'Bearer ' + authToken } });
       if (!r.ok) throw new Error();
       const data = await r.json();
+      if (localStorage.getItem('ssv_token') !== authToken) return;
       runs = data.map(r => {
         const d = parseDateSafe(r.datum);
         return {
@@ -88,7 +90,17 @@ async function loadRuns() {
         };
       });
     } catch (e) {
-      showToast('Napaka pri nalaganju rezultatov.');
+      if (localStorage.getItem('ssv_token') !== authToken) return;
+      runsLoadFailed = true;
+      try {
+        const cached = JSON.parse(localStorage.getItem('ssv_h') || '[]');
+        if (Array.isArray(cached)) runs = cached.map(r => {
+          const d = parseDateSafe(r.datumIso || r.datum);
+          const ms = Math.round(r.ms || 0);
+          return { ...r, datum: d.toLocaleString('sl-SI'), datumIso: d.toISOString(), ms, time: r.time || fmtFull(ms) };
+        });
+      } catch (_) { /* Leave existing results untouched if cache cannot be read. */ }
+      showToast(runs.length ? 'Napaka pri nalaganju rezultatov. Prikazani so shranjeni rezultati.' : 'Napaka pri nalaganju rezultatov.');
     }
   } else {
     // Guest: read from localStorage
@@ -124,11 +136,11 @@ function buildHistoryView() {
   if (container) {
     container.innerHTML = '';
     if (!filtered.length) {
-      container.innerHTML = `
+      container.innerHTML = runs.length ? `
         <div class="hv-run-empty">
           <p style="margin-bottom:8px">Ni rezultatov za izbrane filtre.</p>
           <button class="hv-tb-btn" onclick="resetHvFilters()">Ponastavi filtre</button>
-        </div>`;
+        </div>` : `<div class="hv-run-empty"><p>${runsLoadFailed ? 'Rezultatov ni bilo mogoče naložiti.' : 'Ni shranjenih rezultatov.'}</p></div>`;
       updateHvStats();
       return;
     }
