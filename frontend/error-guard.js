@@ -77,9 +77,8 @@
   const _fetch = window.fetch.bind(window);
 
   // Attempt silent token refresh. Returns new token string on success, null on failure.
-  async function _tryRefresh() {
-    const stored = localStorage.getItem('ssv_token');
-    if (!stored) return null;
+  async function _tryRefresh(stored) {
+    if (!stored || localStorage.getItem('ssv_token') !== stored) return null;
     try {
       const r = await _fetch('/api/auth/refresh', {
         method: 'POST',
@@ -87,6 +86,7 @@
       });
       if (!r.ok) return null;
       const { token } = await r.json();
+      if (localStorage.getItem('ssv_token') !== stored) return null;
       localStorage.setItem('ssv_token', token);
       return token;
     } catch {
@@ -119,20 +119,22 @@
     // Skip this for auth routes themselves to avoid infinite loops.
     const url = typeof input === 'string' ? input : (input.url || '');
     if (res.status === 401 && !url.includes('/api/auth/')) {
-      const newToken = await _tryRefresh();
+      const stored = localStorage.getItem('ssv_token');
+      const headers = new Headers(init?.headers ?? (typeof input === 'string' ? undefined : input.headers));
+      // Never replay an old account's write with a different login's token.
+      if (!stored || headers.get('Authorization') !== 'Bearer ' + stored) return res;
+      const newToken = await _tryRefresh(stored);
       if (newToken) {
-        const newInit = {
-          ...(init || {}),
-          headers: { ...(init?.headers || {}), Authorization: 'Bearer ' + newToken }
-        };
+        headers.set('Authorization', 'Bearer ' + newToken);
+        const newInit = { ...(init || {}), headers };
         try {
           res = await doRequest(newInit);
         } catch (e) {
           if (typeof showToast === 'function') showToast('Ni internetne povezave.');
           throw e;
         }
-      } else {
-        // Refresh failed: session is truly expired; signal app to log out
+      } else if (localStorage.getItem('ssv_token') === stored) {
+        // Refresh failed for the current session; signal app to log out
         localStorage.removeItem('ssv_token');
         window.dispatchEvent(new Event('ssv:logout'));
       }
