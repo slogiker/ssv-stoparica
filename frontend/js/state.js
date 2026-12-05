@@ -60,15 +60,20 @@ let currentUser = localStorage.getItem('ssv_user') || null;
 let savedDevices = [];
 
 // Local history state
-let history = JSON.parse(localStorage.getItem('ssv_h') || '[]');
-// Expiry: Guest runs only last 1 week
-if (!authToken) {
-  const oneWeek = 7 * 86400000;
-  const now = Date.now();
-  const filtered = history.filter(h => !h._ts || (now - h._ts) < oneWeek);
-  if (filtered.length !== history.length) {
-    history = filtered;
-    localStorage.setItem('ssv_h', JSON.stringify(history));
+let history = [];
+try {
+  const stored = JSON.parse(localStorage.getItem('ssv_h') || '[]');
+  if (Array.isArray(stored)) {
+    history = stored.filter(row => row && typeof row === 'object' && !Array.isArray(row));
+    // Guest runs still expire after one week. Preserve unreadable rows on disk.
+    if (!authToken) {
+      const cutoff = Date.now() - 7 * 86400000;
+      const expired = new Set(history.filter(row => row._ts && row._ts <= cutoff));
+      if (expired.size) {
+        history = history.filter(row => !expired.has(row));
+        localStorage.setItem('ssv_h', JSON.stringify(stored.filter(row => !expired.has(row))));
+      }
+    }
   }
-}
+} catch (_) { /* A damaged or unwritable cache must not stop the timer. */ }
 let pr = null;

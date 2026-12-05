@@ -48,7 +48,10 @@ function showToast(msg) {
 function parseDateSafe(val) {
   if (!val) return new Date();
   if (val instanceof Date) return isNaN(val.getTime()) ? new Date() : val;
-  if (typeof val === 'number') return new Date(val);
+  if (typeof val === 'number') {
+    const date = new Date(val);
+    return Number.isNaN(date.getTime()) ? new Date() : date;
+  }
   const s = String(val).trim();
   // SQLite timestamps without a timezone are UTC, just like ISO timestamps from the API.
   const normalized = /^\d{4}-\d\d-\d\d[ T]/.test(s) ? s.replace(' ', 'T') : s;
@@ -70,6 +73,22 @@ function parseDateSafe(val) {
 }
 
 // ── LOAD RUNS ──
+function readGuestHistory() {
+  const stored = JSON.parse(localStorage.getItem('ssv_h') || '[]');
+  if (!Array.isArray(stored)) throw new TypeError('Invalid saved history');
+  return stored;
+}
+
+function isHistoryRow(row) {
+  return row !== null && typeof row === 'object' && !Array.isArray(row);
+}
+
+function normalizeGuestRun(row) {
+  const date = parseDateSafe(row.datumIso ?? row.datum);
+  const ms = Math.round(Number(row.ms) || 0);
+  return { ...row, datum: date.toLocaleString('sl-SI'), datumIso: date.toISOString(), ms, time: row.time || fmtFull(ms) };
+}
+
 async function loadRuns() {
   if (authToken) {
     try {
@@ -93,35 +112,24 @@ async function loadRuns() {
       if (localStorage.getItem('ssv_token') !== authToken) return;
       runsLoadFailed = true;
       try {
-        const cached = JSON.parse(localStorage.getItem('ssv_h') || '[]');
-        if (Array.isArray(cached)) runs = cached.map(r => {
-          const d = parseDateSafe(r.datumIso || r.datum);
-          const ms = Math.round(r.ms || 0);
-          return { ...r, datum: d.toLocaleString('sl-SI'), datumIso: d.toISOString(), ms, time: r.time || fmtFull(ms) };
-        });
+        runs = readGuestHistory().filter(isHistoryRow).map(normalizeGuestRun);
       } catch (_) { /* Leave existing results untouched if cache cannot be read. */ }
       showToast(runs.length ? 'Napaka pri nalaganju rezultatov. Prikazani so shranjeni rezultati.' : 'Napaka pri nalaganju rezultatov.');
     }
   } else {
     // Guest: read from localStorage
-    let stored = JSON.parse(localStorage.getItem('ssv_h') || '[]');
-    const oneWeek = 7 * 86400000;
-    const now = Date.now();
-    const filtered = stored.filter(h => !h._ts || (now - h._ts) < oneWeek);
-    if (filtered.length !== stored.length) {
-      stored = filtered;
-      localStorage.setItem('ssv_h', JSON.stringify(stored));
+    try {
+      const stored = readGuestHistory();
+      const cutoff = Date.now() - 7 * 86400000;
+      const current = stored.filter(row => !isHistoryRow(row) || !row._ts || row._ts > cutoff);
+      runs = current.filter(isHistoryRow).map(normalizeGuestRun);
+      if (current.length !== stored.length) {
+        try { localStorage.setItem('ssv_h', JSON.stringify(current)); } catch (_) { /* Still show the results. */ }
+      }
+    } catch (_) {
+      runsLoadFailed = true;
+      showToast('Napaka pri nalaganju rezultatov.');
     }
-    runs = stored.map(r => {
-      const d = parseDateSafe(r.datumIso || r.datum);
-      return {
-        ...r,
-        datum: d.toLocaleString('sl-SI'),
-        datumIso: d.toISOString(),
-        ms: Math.round((r.ms || 0)),
-        time: r.time || fmtFull(Math.round((r.ms || 0)))
-      };
-    });
   }
   buildHistoryView();
   buildTeamFilters();
@@ -252,8 +260,8 @@ async function deleteRuns(ids) {
       }
     } else {
       // Preserve the original guest records and their metadata.
-      const stored = JSON.parse(localStorage.getItem('ssv_h') || '[]');
-      localStorage.setItem('ssv_h', JSON.stringify(stored.filter(r => !ids.includes(r.id))));
+      const stored = readGuestHistory();
+      localStorage.setItem('ssv_h', JSON.stringify(stored.filter(r => !isHistoryRow(r) || !ids.includes(r.id))));
       deleted.push(...ids);
     }
     runs = runs.filter(r => !deleted.includes(r.id));

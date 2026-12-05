@@ -63,9 +63,11 @@ function getSortedHv(list) {
 
 // ── FILTER STATE PERSISTENCE ──
 function saveFilterState() {
-  sessionStorage.setItem('ssv_hv_filters', JSON.stringify({
-    period: hvPeriod, disc: hvDisc, team: hvTeam, sort: hvSort
-  }));
+  try {
+    sessionStorage.setItem('ssv_hv_filters', JSON.stringify({
+      period: hvPeriod, disc: hvDisc, team: hvTeam, sort: hvSort
+    }));
+  } catch (_) { /* Filters still work in memory. */ }
 }
 
 function restoreFilterState() {

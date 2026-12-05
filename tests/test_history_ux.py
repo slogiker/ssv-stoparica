@@ -43,12 +43,63 @@ class HistoryUX(unittest.TestCase):
         self.assertEqual(groups.count(), 0)
         self.assertEqual(self.page.locator('.hv-run-item:visible').evaluate_all('(els) => els.map(el => el.dataset.id)'), ['1', '2', '3'])
         self.assertEqual(self.errors, [])
+    def test_corrupt_guest_history_does_not_break_stats(self):
+        self.page.add_init_script("localStorage.setItem('ssv_h', '{broken');")
+        self.page.goto(self.url + '/stats.html')
+        self.assertEqual(self.page.locator('#hvCount').inner_text(), '0')
+        self.assertEqual(self.page.evaluate("localStorage.getItem('ssv_h')"), '{broken')
+        self.assertEqual(self.errors, [])
+
+    def test_corrupt_guest_history_does_not_stop_the_stopwatch(self):
+        self.page.add_init_script("""localStorage.setItem('ssv_h', '{broken');
+          localStorage.setItem('ssv_ble_noshow', '1');
+          sessionStorage.setItem('ssv_bwarn', '1');""")
+        self.page.goto(self.url + '/')
+        self.page.locator('#startBtn').click()
+        self.page.wait_for_function("!document.getElementById('stopBtn').disabled", timeout=2000)
+        self.assertEqual(self.page.evaluate("localStorage.getItem('ssv_h')"), '{broken')
+        self.assertEqual(self.errors, [])
+
+    def test_invalid_cached_row_does_not_hide_valid_history(self):
+        self.page.add_init_script("""localStorage.setItem('ssv_h', JSON.stringify([
+          null, {id: 2, datumIso: 9000000000000000, ms: 14000, ekipa: 'Bad date'},
+          {id: 3, datumIso: '2026-01-02T09:00:00Z', ms: 14000, ekipa: 'Valid team'}
+        ]));""")
+        self.page.goto(self.url + '/history.html')
+        self.page.locator('.hv-run-item[data-id="3"]').wait_for(state='attached', timeout=2000)
+        self.assertEqual(self.errors, [])
+
+    def test_stats_displays_results_when_filter_persistence_fails(self):
+        self.page.add_init_script("""localStorage.setItem('ssv_h', JSON.stringify([
+          {id: 3, datumIso: '2026-01-02T09:00:00Z', ms: 14000, ekipa: 'Valid team'}
+        ]));
+        const setItem = Storage.prototype.setItem;
+        Storage.prototype.setItem = function(key, value) {
+          if (key === 'ssv_hv_filters') throw new DOMException('Storage full', 'QuotaExceededError');
+          return setItem.call(this, key, value);
+        };""")
+        self.page.goto(self.url + '/stats.html')
+        self.assertEqual(self.page.locator('#hvCount').inner_text(), '1')
+        self.assertEqual(self.errors, [])
+
     def test_stats_initializes_with_saved_filter(self):
         self.page.add_init_script("sessionStorage.setItem('ssv_hv_filters', JSON.stringify({disc:'zimska'})); localStorage.setItem('ssv_h', JSON.stringify([{id:1, datumIso:'2026-01-01T10:00:00Z', ms:12000, disc:'zimska', ekipa:'A'}]));")
         self.page.goto(self.url + '/stats.html')
         self.page.wait_for_timeout(200)
         self.assertEqual(self.errors, [])
         self.assertEqual(self.page.locator('#hvCount').inner_text(), '1')
+    def test_stats_sheets_opens_destination_and_exposes_copy_rows(self):
+        self.page.add_init_script("localStorage.setItem('ssv_h', JSON.stringify([{id:701, datumIso:'2026-01-02T10:00:00Z', ms:12345, disc:'letna', ekipa:'Preizkus Č'}]));")
+        url = 'https://sheets.google.com/create'
+        self.context.route(url, lambda route: route.fulfill(body='Sheets test destination'))
+        self.page.goto(self.url + '/stats.html')
+        self.page.locator('.hv-export-menu summary').click()
+        with self.context.expect_page(timeout=2500) as popup:
+            self.page.get_by_role('button', name='Google Sheets').click()
+        popup.value.wait_for_url(url)
+        self.assertIn('Preizkus Č', self.page.locator('#historySheetsRows').input_value())
+        self.assertTrue(self.page.locator('#historySheetsFallback').is_visible())
+        self.assertEqual(self.errors, [])
     def test_failed_delete_keeps_result_and_selection(self):
         self.page.add_init_script("localStorage.setItem('ssv_token','test');")
         self.page.route('**/api/runs', lambda route: route.fulfill(json=[{'id':1,'datum':'2026-01-01T10:00:00Z','cas_s':12,'disciplina':'zimska','ekipa':'A'}]))
