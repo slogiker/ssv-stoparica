@@ -1,7 +1,7 @@
 # GEMINI.md — SSV Stoparica
 
 ## Project Overview
-PWA stopwatch for Slovenian firefighter SSV (spajanje sesalnega voda) competitions.
+Browser stopwatch for Slovenian firefighter SSV (spajanje sesalnega voda) competitions.
 Phone (trainer) replaces ESP1 display/speaker setup. ESP2 (strojnik/c2) sends BLE stop signal.
 
 **Repo:** github.com/slogiker/ssv-stoparica  
@@ -12,7 +12,7 @@ Phone (trainer) replaces ESP1 display/speaker setup. ESP2 (strojnik/c2) sends BL
 ## Architecture
 
 ```
-[ESP2 WROOM-32U + antena] --BLE notify(0x01)--> [PWA on phone]
+[ESP2 WROOM-32U + antena] --BLE notify(0x01)--> [Browser on phone]
                                                       |
                                               [Node.js backend]
                                                       |
@@ -21,7 +21,7 @@ Phone (trainer) replaces ESP1 display/speaker setup. ESP2 (strojnik/c2) sends BL
 ```
 
 ### Stack
-- **Frontend:** Vanilla HTML/CSS/JS (multi-file PWA, no framework)
+- **Frontend:** Vanilla HTML/CSS/JS
 - **Backend:** Node.js + Express
 - **Database:** SQLite (better-sqlite3)
 - **Auth:** JWT + bcrypt (12 rounds)
@@ -33,7 +33,7 @@ Phone (trainer) replaces ESP1 display/speaker setup. ESP2 (strojnik/c2) sends BL
 ## Project Structure
 ```
 ssv-stoparica/
-├── frontend/           # Main stopwatch app (PWA)
+├── frontend/           # Browser stopwatch
 ├── backend/            # Node.js API + SQLite management
 ├── esp2/               # Arduino/ESP32 firmware + device provisioning
 ├── docs/               # Project documentation (GEMINI.md, CHANGES.md)

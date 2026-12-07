@@ -7,7 +7,7 @@ const os = require('node:os');
 const {createRequire} = require('node:module');
 const backend = createRequire(path.join(__dirname,'../backend/package.json'));
 const express = backend('express'), jwt = backend('jsonwebtoken');
-const {DEFAULT: {begin: DEFAULT, end: END}} = require('../backend/audio-preset');
+const {original: DEFAULT} = require('../backend/audio-preset');
 test('public read, DB-backed admin writes, conflict and revision history', async () => {
  const dir = fs.mkdtempSync(path.join(process.env.AUDIO_TEST_TMP || os.tmpdir(),'ssv-audio-'));
  process.env.DB_PATH = path.join(dir,'test.db'); process.env.JWT_SECRET = 'test-secret';
@@ -28,7 +28,7 @@ test('public read, DB-backed admin writes, conflict and revision history', async
   const [status,saved]=await request('PUT',token(admin),body); assert.equal(status,200); assert.equal(saved.preset.gain,.5);
   assert.deepEqual(await request(),[200,saved]);
   const end = await fetch(url.replace(/begin$/, "end"));
-  assert.deepEqual(await end.json(), {version:0,preset:END});
+  assert.equal(end.status, 404);
   assert.equal((await request('PUT',token(admin),body))[0],409);
   assert.equal((await request('PUT',token(admin),{baseVersion:saved.version,preset:{...DEFAULT,gain:2}}))[0],400);
   assert.equal((await request('PUT',token(admin),{baseVersion:saved.version,preset:DEFAULT}))[0],200);

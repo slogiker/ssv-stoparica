@@ -6,7 +6,7 @@ const router = express.Router();
 // Filter → SQL WHERE clause fragment + cutoff timestamp
 function filterClause(filter) {
   const periods = { dan: 86400, teden: 604800, mesec: 2592000, leto: 31536000 };
-  if (periods[filter]) {
+  if (Object.hasOwn(periods, filter)) {
     return `AND datum >= datetime('now', '-${periods[filter]} seconds')`;
   }
   return '';
@@ -30,6 +30,9 @@ function csvSafe(value) {
 // Query: ?filter=dan|teden|mesec|leto  &disciplina=zimska|letna  &ekipa=...
 router.get('/', (req, res) => {
   const { filter, disciplina, ekipa } = req.query;
+  if ([filter, disciplina, ekipa].some(value => value !== undefined && typeof value !== 'string')) {
+    return res.status(400).json({ napaka: 'Neveljavni filtri rezultatov.' });
+  }
   let sql = 'SELECT * FROM runs WHERE user_id = ?';
   const params = [req.user.id];
 
@@ -49,9 +52,20 @@ router.get('/', (req, res) => {
 });
 
 // POST /api/runs
-// Body: { ekipa, disciplina, cas_s }
+// Body: { ekipa, disciplina, cas_s, request_id?, recorded_at? }
+const persistRun = db.transaction((userId, team, discipline, time, requestId, timestamp) => {
+  if (requestId) {
+    const existing = db.prepare('SELECT * FROM runs WHERE user_id = ? AND request_id = ?').get(userId, requestId);
+    if (existing) return { run: existing, created: false };
+  }
+  const { lastInsertRowid } = db.prepare(
+    'INSERT INTO runs (user_id, ekipa, disciplina, cas_s, request_id, datum) VALUES (?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP))'
+  ).run(userId, team, discipline, time, requestId, timestamp);
+  return { run: db.prepare('SELECT * FROM runs WHERE id = ?').get(lastInsertRowid), created: true };
+});
+
 router.post('/', (req, res) => {
-  const { ekipa, disciplina, cas_s, request_id } = req.body;
+  const { ekipa, disciplina, cas_s, request_id, recorded_at } = req.body;
   if (typeof cas_s !== 'number' || !Number.isFinite(cas_s) || cas_s <= 0 || cas_s > 86400) {
     return res.status(400).json({ napaka: 'Neveljaven čas.' });
   }
@@ -62,20 +76,23 @@ router.post('/', (req, res) => {
     return res.status(400).json({ napaka: 'Ime ekipe je predolgo (največ 50 znakov).' });
   }
   if (request_id !== undefined && (typeof request_id !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(request_id))) {
-    return res.status(400).json({ napaka: 'Neveljaven ID zahtevka.' });
+    return res.status(400).json({ napaka: 'Neveljavna oznaka zahtevka.' });
+  }
+  let timestamp = null;
+  if (recorded_at !== undefined) {
+    const date = typeof recorded_at === 'string' ? new Date(recorded_at) : null;
+    if (!date || !Number.isFinite(date.getTime()) || date.toISOString() !== recorded_at
+      || !/^\d{4}-/.test(recorded_at)) {
+      return res.status(400).json({ napaka: 'Neveljaven datum rezultata.' });
+    }
+    timestamp = recorded_at.slice(0, -1).replace('T', ' ');
   }
   try {
-    const result = db.prepare(
-      'INSERT INTO runs (user_id, ekipa, disciplina, cas_s, request_id) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING'
-    ).run(req.user.id, ekipa || null, disciplina || null, cas_s, request_id || null);
-    const run = result.changes
-      ? db.prepare('SELECT * FROM runs WHERE id = ?').get(result.lastInsertRowid)
-      : db.prepare('SELECT * FROM runs WHERE user_id = ? AND request_id = ?').get(req.user.id, request_id);
-    if (!run) throw new Error('Run insert failed');
+    const { run, created } = persistRun.immediate(req.user.id, ekipa || null, disciplina || null, cas_s, request_id ?? null, timestamp);
     if (run.ekipa !== (ekipa || null) || run.disciplina !== (disciplina || null) || run.cas_s !== cas_s) {
       return res.status(409).json({ napaka: 'ID zahtevka je že uporabljen za drug rezultat.' });
     }
-    res.status(result.changes ? 201 : 200).json(run);
+    res.status(created ? 201 : 200).json(run);
   } catch (e) {
     res.status(500).json({ napaka: 'Napaka pri shranjevanju rezultata.' });
   }
@@ -103,8 +120,9 @@ router.get('/export', (req, res) => {
 
     const lines = ['id,ekipa,disciplina,cas_s,cas_format,datum'];
     for (const r of rows) {
-      const total_s = Math.floor(r.cas_s);
-      const cs = Math.round((r.cas_s % 1) * 100);
+      const totalCentiseconds = Math.floor(Math.round(r.cas_s * 1000) / 10);
+      const total_s = Math.floor(totalCentiseconds / 100);
+      const cs = totalCentiseconds % 100;
       const cas_format = String(Math.floor(total_s / 60)).padStart(2, '0') + ':' +
                          String(total_s % 60).padStart(2, '0') + '.' +
                          String(cs).padStart(2, '0');

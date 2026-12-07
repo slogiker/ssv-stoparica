@@ -1,5 +1,4 @@
 const authToken = localStorage.getItem('ssv_token');
-const currentUser = localStorage.getItem('ssv_user');
 
 function getRoleFromToken() {
   if (!authToken) return 'user';
@@ -33,37 +32,27 @@ function generateUUID() {
   );
 }
 
-let currentConfig = null;
-
 function generateDevice() {
-  const letter = document.getElementById('devLetter').value.toUpperCase() || 'X';
   const svc = generateUUID();
   const chr = generateUUID();
-  const domain = window.location.host;
-  const url = `https://${domain}/?device=${svc}&char=${chr}`;
-
-  currentConfig = { letter, svc, chr, url };
+  const url = new URL('/', window.location.origin);
+  url.search = new URLSearchParams({ device: svc, char: chr });
 
   document.getElementById('resSvc').textContent = svc;
   document.getElementById('resChar').textContent = chr;
-  document.getElementById('resUrl').textContent = url;
-  
+  const link = document.getElementById('resUrl');
+  link.href = link.textContent = url.href;
   const canvas = document.getElementById('qrCanvas');
-  QRCode.toCanvas(canvas, url, { width: 200, margin: 2 }, (err) => {
-    if (err) console.error(err);
-  });
-
+  const error = document.getElementById('qrError');
+  const showQrResult = err => {
+    canvas.parentElement.hidden = !!err;
+    error.hidden = !err;
+    error.textContent = err ? 'Kode QR ni bilo mogoče ustvariti. Uporabite povezavo.' : '';
+  };
+  if (typeof QRCode === 'undefined') showQrResult(true);
+  else QRCode.toCanvas(canvas, url.href, { width: 200, margin: 2 }, showQrResult);
   document.getElementById('genResult').style.display = 'block';
   showToast('UUID-ji generirani.');
-}
-
-async function flashDevice() {
-  if (!navigator.serial) {
-    showToast('Web Serial ni podprt v tem brskalniku (uporabite Chrome/Edge).');
-    return;
-  }
-  showToast('Web Serial flashing bo implementiran v naslednji fazi.');
-  console.log('Target config:', currentConfig);
 }
 
 function escapeHtml(str) {
@@ -116,7 +105,7 @@ async function loadUsers() {
               <span class="user-name">
                 ${escapeHtml(u.ime)}
                 <span style="font-size:9px; background:${u.role === 'admin' ? 'var(--acc)' : 'var(--s2)'}; color:${u.role === 'admin' ? '#000' : 'var(--muted)'}; padding:2px 6px; border-radius:4px; margin-left:6px; font-weight:700; border:1px solid ${u.role === 'admin' ? 'var(--acc)' : 'var(--border)'};">
-                  ${u.role.toUpperCase()}
+                  ${u.role === 'admin' ? 'ADMIN' : 'USER'}
                 </span>
               </span>
               <span class="user-email">${escapeHtml(u.email)}</span>
@@ -128,13 +117,13 @@ async function loadUsers() {
           </div>
 
           <div style="display:flex; gap:8px; margin-top:10px; flex-wrap:wrap;">
-            <button class="setting-select" onclick="toggleUserRole(${u.id}, '${u.role}')" style="cursor:pointer; font-size:11px; padding:6px 10px; margin:0; flex:none; width:auto; border-radius:6px; background:var(--s2);">
+            <button class="setting-select" data-user-action="role" data-user-id="${u.id}" style="cursor:pointer; font-size:11px; padding:6px 10px; margin:0; flex:none; width:auto; border-radius:6px; background:var(--s2);">
               ${u.role === 'admin' ? 'Demotiraj' : 'Promoviraj v Admina'}
             </button>
-            <button class="setting-select" onclick="showUserRuns(${u.id}, '${escapeHtml(u.ime)}')" style="cursor:pointer; font-size:11px; padding:6px 10px; margin:0; flex:none; width:auto; border-radius:6px; background:var(--s2);">
+            <button class="setting-select" data-user-action="runs" data-user-id="${u.id}" style="cursor:pointer; font-size:11px; padding:6px 10px; margin:0; flex:none; width:auto; border-radius:6px; background:var(--s2);">
               Prikaži vaje
             </button>
-            <button class="setting-select" onclick="deleteUser(${u.id}, '${escapeHtml(u.ime)}')" style="cursor:pointer; font-size:11px; padding:6px 10px; margin:0; flex:none; width:auto; border-radius:6px; color:var(--danger); border-color:var(--danger); background:var(--s2);">
+            <button class="setting-select" data-user-action="delete" data-user-id="${u.id}" style="cursor:pointer; font-size:11px; padding:6px 10px; margin:0; flex:none; width:auto; border-radius:6px; color:var(--danger); border-color:var(--danger); background:var(--s2);">
               Izbriši uporabnika
             </button>
           </div>
@@ -151,6 +140,15 @@ async function loadUsers() {
         </div>
       `;
     }).join('');
+    const usersById = new Map(users.map(user => [String(user.id), user]));
+    container.onclick = event => {
+      const button = event.target.closest('[data-user-action]');
+      const user = button && usersById.get(button.dataset.userId);
+      if (!user) return;
+      if (button.dataset.userAction === 'role') toggleUserRole(user.id, user.role);
+      if (button.dataset.userAction === 'runs') showUserRuns(user.id);
+      if (button.dataset.userAction === 'delete') deleteUser(user.id, user.ime);
+    };
   } catch (err) {
     container.innerHTML = `<div style="color:var(--danger);text-align:center;padding:20px;">${escapeHtml(err.message)}</div>`;
   }
@@ -197,12 +195,12 @@ async function deleteUser(userId, userName) {
   }
 }
 
-async function showUserRuns(userId, userName) {
+async function showUserRuns(userId, refresh = false) {
   const box = document.getElementById(`userRuns_${userId}`);
   const list = document.getElementById(`userRunsList_${userId}`);
   if (!box || !list) return;
 
-  if (box.style.display === 'block') {
+  if (!refresh && box.style.display === 'block') {
     box.style.display = 'none';
     return;
   }
@@ -273,10 +271,7 @@ async function deleteUserRun(runId, userId) {
     }
     showToast('Vaja izbrisana.');
     
-    // Reload user runs list
-    await showUserRuns(userId);
-    // Force reopen since showUserRuns toggles it
-    document.getElementById(`userRuns_${userId}`).style.display = 'block';
+    await showUserRuns(userId, true);
 
     // Reload users count in the background
     const usersRes = await fetch('/api/admin/users', {

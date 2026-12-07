@@ -2,11 +2,11 @@ const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const fs = require('node:fs');
-const {DatabaseSync} = require('node:sqlite');
+const Database = require('../backend/node_modules/better-sqlite3');
 function setup() {
-  class Database extends DatabaseSync { constructor(){super(':memory:')} pragma(s){this.exec('PRAGMA '+s)} }
+  class MemoryDatabase extends Database { constructor(){super(':memory:')} }
   const load=(file, deps, extra={})=>{ const module={exports:{}}; vm.runInNewContext(fs.readFileSync(file,'utf8'),{module, exports:module.exports, require:n=>deps[n] || require(n), process:{env:{DB_PATH:'/tmp/ssv-queue-test-memory/db'}}, __dirname:'/tmp', ...extra}); return module.exports; };
-  const db=load('backend/db.js',{'better-sqlite3':Database});
+  const db=load('backend/db.js',{'better-sqlite3':MemoryDatabase});
   db.prepare("INSERT INTO users (ime,email,geslo_hash) VALUES ('a','a','x'),('b','b','x')").run();
   let post;
   const router={get(){},delete(){},post(path,fn){post=fn}};

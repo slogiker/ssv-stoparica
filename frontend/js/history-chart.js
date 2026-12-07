@@ -36,16 +36,29 @@ function drawChart(items) {
 
   const PL = 62, PR = 8, PT = 8, PB = 26;
 
-  if (items.length < 2) {
+  if (!items.length) {
+    svg.replaceChildren();
+    tip.style.opacity = '0';
+    return;
+  }
+  if (items.length === 1) {
     svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
     svg.innerHTML = `<text x="${W / 2}" y="${H / 2 + 4}" text-anchor="middle" font-family="monospace" font-size="10" fill="${acc}" opacity="0.3">Premalo podatkov</text>`;
     tip.style.opacity = '0';
     return;
   }
 
-  const values = items.map(r => r.ms);
   const pw = W - PL - PR, ph = H - PT - PB;
-  const minV = Math.min(...values), maxV = Math.max(...values), range = maxV - minV || 1;
+  let minV = Infinity, maxV = 0;
+  for (const { ms } of items) {
+    minV = Math.min(minV, ms);
+    maxV = Math.max(maxV, ms);
+  }
+  if (minV === maxV) {
+    minV = Math.max(0, minV - 150);
+    maxV += 150;
+  }
+  const range = maxV - minV;
   const toX = i => PL + (i / (items.length - 1)) * pw;
   const toY = v => PT + ph - ((v - minV) / range) * ph;
   const pts = items.map((r, i) => ({
@@ -74,8 +87,8 @@ function drawChart(items) {
     return { y: toY(v), label: fmtFull(Math.round(v)) };
   });
 
-  const xi = [0, Math.floor((items.length - 1) / 2), items.length - 1];
-  const xLabels = xi.map(i => ({ x: toX(i), label: items[i].datum.split(',')[0] }));
+  const xi = new Set([0, Math.floor((items.length - 1) / 2), items.length - 1]);
+  const xLabels = Array.from(xi, i => ({ x: toX(i), label: escapeHtml(items[i].datum.split(',')[0]) }));
 
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
   svg.innerHTML = `
@@ -132,7 +145,7 @@ function drawChart(items) {
     activeDot.setAttribute('opacity', '1');
     const shortDate = pt.datum.split(',')[0];
     tip.innerHTML = `<span class="ct-time">${fmtFull(pt.ms)}</span>`
-      + `<span class="ct-meta">${shortDate} · ${pt.ekipa}</span>`;
+      + `<span class="ct-meta">${escapeHtml(shortDate)} · ${escapeHtml(pt.ekipa)}</span>`;
     tip.style.opacity = '1';
     const relX = (pt.x / W) * rct.width;
     const relY = (pt.y / H) * rct.height;
@@ -156,6 +169,6 @@ function drawChart(items) {
   
   newHitzone.addEventListener('mousemove', e => showTip(e.clientX));
   newHitzone.addEventListener('mouseleave', hideTip);
-  newHitzone.addEventListener('touchmove', e => { showTip(e.touches[0].clientX); }, { passive: true });
+  newHitzone.addEventListener('touchmove', e => { e.preventDefault(); showTip(e.touches[0].clientX); }, { passive: false });
   newHitzone.addEventListener('touchend', hideTip);
 }

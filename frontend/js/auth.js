@@ -8,6 +8,11 @@ function readMigrationRows(key) {
   return rows;
 }
 
+function validRecordingTime(run) {
+  const date = new Date(run.datumIso || run._ts);
+  return Number.isFinite(date.getTime()) ? date.toISOString() : undefined;
+}
+
 function stageGuestRuns(token) {
   const stored = readMigrationRows('ssv_h');
   if (!stored.length) return;
@@ -54,7 +59,8 @@ async function resolveMigration(confirm) {
           ekipa: run.ekipa,
           disciplina: run.disc,
           cas_s: parseFloat((run.ms / 1000).toFixed(3)),
-          request_id: requestId
+          request_id: requestId,
+          recorded_at: validRecordingTime(run),
         }, token);
       } catch { continue; }
       const remaining = readMigrationRows(prompt.key).filter(item => item.requestId !== requestId);
@@ -86,9 +92,11 @@ async function doLogin(login, geslo) {
     const migration = checkMigration();
     await migration;
     if (authToken !== data.token) return;
+    refreshRunSummary();
     updateAuthUI();
     if (!migration) showToast('Dobrodošel, ' + currentUser + '!');
     syncRunsFromServer();
+    flushOfflineQueue();
     await fetchDevices();
     if (!bleChar && !_isConnecting && typeof bleAutoConnect === 'function') {
       bleAutoConnect();
@@ -111,9 +119,11 @@ async function doRegister(ime, email, geslo) {
     const migration = checkMigration();
     await migration;
     if (authToken !== data.token) return;
+    refreshRunSummary();
     updateAuthUI();
     if (!migration) showToast('Registracija uspešna. Dobrodošel, ' + currentUser + '!');
     syncRunsFromServer();
+    flushOfflineQueue();
     await fetchDevices();
     if (!bleChar && !_isConnecting && typeof bleAutoConnect === 'function') {
       bleAutoConnect();
@@ -133,25 +143,9 @@ function doLogout() {
   localStorage.removeItem('ssv_friendly_name');
   savedDevices = [];
   if (typeof updateDevicesUI === 'function') updateDevicesUI();
-  history = [];
-  localStorage.removeItem('ssv_h');
-  pr = null;
-
-  const lastTime = document.getElementById('lastTime');
-  const prTime = document.getElementById('prTime');
-  const todayTime = document.getElementById('todayTime');
+  refreshRunSummary();
   const lastPr = document.getElementById('lastPr');
-  const lastStrip = document.getElementById('lastStrip');
-  const prStrip = document.getElementById('prStrip');
-  const todayStrip = document.getElementById('todayStrip');
-
-  if (lastTime) lastTime.textContent = '-';
-  if (prTime) prTime.textContent = '-';
-  if (todayTime) todayTime.textContent = '-';
-  if (lastPr) lastPr.className = 'last-pr';
-  if (lastStrip) lastStrip.style.opacity = '.5';
-  if (prStrip) prStrip.style.opacity = '.5';
-  if (todayStrip) todayStrip.style.opacity = '.5';
+  if (lastPr) lastPr.classList.remove('show');
 
   updateAuthUI();
   showToast('Odjavljeni ste.');
@@ -190,7 +184,7 @@ function updateAuthUI() {
     btn.innerHTML = '&#128100;';
     btn.classList.remove('lit');
     btn.title = 'Prijava / Registracija';
-    btn.onclick = openAuthModal;
+    btn.onclick = () => openAuthModal('login');
     if (saveBtn) saveBtn.style.display = 'none';
     if (adminRow) adminRow.style.display = 'none';
     savedDevices = [];
@@ -203,44 +197,16 @@ async function syncRunsFromServer() {
   if (!authToken) return;
   const token = authToken;
   const sequence = ++_syncRunsSequence;
-  const initialEntries = new Set(history);
+  const owner = accountId(token);
+  const key = accountRunsKey(owner);
+  const previous = safeStorage.local.get(key);
   try {
-    const runs = await apiGet('/runs');
+    const runs = await apiGet('/runs', token);
     if (authToken !== token || sequence !== _syncRunsSequence) return;
-    const serverHistory = runs.map((r) => {
-      const iso = r.datum.replace(' ', 'T');
-      const date = new Date(/[zZ]$|[+-]\d\d:\d\d$/.test(iso) ? iso : iso + 'Z');
-      return {
-        id: r.id,
-        datum: date.toLocaleString('sl-SI'),
-        datumIso: date.toISOString(),
-        ekipa: r.ekipa || '-',
-        disc: r.disciplina,
-        ms: Math.round(r.cas_s * 1000),
-        time: fmtFull(Math.round(r.cas_s * 1000))
-      };
-    });
-    const queue = typeof readOfflineQueue === 'function' ? readOfflineQueue() : [];
-    const owner = typeof offlineOwner === 'function' ? offlineOwner(token) : null;
-    const pendingIds = new Set((queue || []).filter(item => owner && item.ownerId === owner).map(item => item._localId));
-    const added = history.filter(r => !initialEntries.has(r) || pendingIds.has(r.id) || r._ts);
-    history = [...added.filter(r => !serverHistory.some(s => s.id === r.id && s.ms === r.ms && s.ekipa === r.ekipa && s.disc === r.disc && Math.abs(Date.parse(s.datumIso) - Date.parse(r.datumIso)) < 5000)), ...serverHistory];
+    if (previous !== safeStorage.local.get(key)) return syncRunsFromServer();
     if (_syncRunsRetryTimer) { clearTimeout(_syncRunsRetryTimer); _syncRunsRetryTimer = null; }
-    localStorage.setItem('ssv_h', JSON.stringify(history));
-    const prRun = history.reduce((best, r) => (!best || r.ms < best.ms) ? r : best, null);
-    if (prRun) {
-      pr = prRun.ms;
-      const prTimeEl = document.getElementById('prTime');
-      const prStrip = document.getElementById('prStrip');
-      if (prTimeEl) prTimeEl.textContent = fmtFull(pr);
-      if (prStrip) prStrip.style.opacity = '1';
-    }
-    if (history.length > 0) {
-      const lastTimeEl = document.getElementById('lastTime');
-      const lastStrip = document.getElementById('lastStrip');
-      if (lastTimeEl) lastTimeEl.textContent = history[0].time;
-      if (lastStrip) lastStrip.style.opacity = '1';
-    }
+    saveAccountRuns(owner, runs.map(serverRun));
+    refreshRunSummary();
   } catch (e) {
     if (authToken !== token || sequence !== _syncRunsSequence) return;
     console.warn('Runs sync paused/failed:', e.message);
@@ -345,8 +311,15 @@ async function submitPasswordChange(e) {
 }
 
 async function submitDeleteAccount() {
+  const ownerId = accountId(authToken);
   try {
     await apiDelete('/auth/account');
+    if (ownerId) {
+      safeStorage.local.remove(accountRunsKey(ownerId));
+      const queue = readOfflineQueue();
+      if (queue) writeOfflineQueue(queue.filter(item => item?.ownerId !== ownerId));
+      safeStorage.local.remove('ssv_pending_import_' + ownerId);
+    }
     closeAccountModal();
     doLogout();
     showToast('Račun je bil izbrisan.');

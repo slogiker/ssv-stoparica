@@ -45,7 +45,6 @@ let _pripravaEnd = null;
 let _pripravaPauseTimeout = null;
 let lastSpokenSec = null;
 let _audioEl = null;
-let _audioStarted = false;
 
 // Signal strength / distance constants (ESP32 calibrated)
 const BLE_TX_POWER_AT_1M = -53;
@@ -60,15 +59,5 @@ let currentUser = localStorage.getItem('ssv_user') || null;
 let savedDevices = [];
 
 // Local history state
-let history = JSON.parse(localStorage.getItem('ssv_h') || '[]');
-// Expiry: Guest runs only last 1 week
-if (!authToken) {
-  const oneWeek = 7 * 86400000;
-  const now = Date.now();
-  const filtered = history.filter(h => !h._ts || (now - h._ts) < oneWeek);
-  if (filtered.length !== history.length) {
-    history = filtered;
-    localStorage.setItem('ssv_h', JSON.stringify(history));
-  }
-}
+let history = [];
 let pr = null;

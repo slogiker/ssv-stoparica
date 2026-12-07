@@ -2,32 +2,57 @@
 
 // ── BROWSER & LIFECYCLE LISTENERS ──
 window.addEventListener('pagehide', () => {
-  disposeStartAudio();
-  if (_pripravaRaf) { cancelAnimationFrame(_pripravaRaf); _pripravaRaf = null; }
-  if (_pripravaPauseTimeout) { clearTimeout(_pripravaPauseTimeout); _pripravaPauseTimeout = null; }
-  if ('speechSynthesis' in window) { try { window.speechSynthesis.cancel(); } catch (e) { } }
+  if (_startPending) bleConfirmResolve(false);
+  if (soundPlaying) cancelAudio();
+  else stopCue();
 });
 
 document.addEventListener('visibilitychange', async () => {
-  if (document.visibilityState === 'visible' && !isRunning && !soundPlaying) refreshPausePresets();
-  if (document.visibilityState === 'visible' && isRunning) {
-    if (typeof requestWakeLock === 'function') await requestWakeLock();
-  }
+  if (document.visibilityState !== 'visible') return;
+  if (isRunning || soundPlaying) await requestWakeLock();
+  else refreshPausePreset();
 });
 
 // Force logout when error-guard detects a failed token refresh
-window.addEventListener('ssv:logout', () => {
-  if (typeof doLogout === 'function') doLogout();
+window.addEventListener('ssv:logout', event => {
+  if (authToken === event.detail) doLogout();
 });
 
 // Flush queued offline runs when network is restored
 window.addEventListener('online', () => {
+  refreshPausePreset();
   if (typeof flushOfflineQueue === 'function') flushOfflineQueue();
+});
+
+window.addEventListener('storage', event => {
+  if (event.key === 'ssv_token' || event.key === null) {
+    const token = safeStorage.local.get('ssv_token');
+    if (token !== authToken) {
+      if (!token) {
+        doLogout();
+        return;
+      }
+      const previousOwner = accountId(authToken);
+      authToken = token;
+      currentUser = safeStorage.local.get('ssv_user');
+      if (previousOwner !== accountId(token)) {
+        savedDevices = [];
+        updateDevicesUI();
+        refreshRunSummary();
+        updateAuthUI();
+        syncRunsFromServer();
+        flushOfflineQueue();
+      }
+    }
+  }
+  const owner = accountId(authToken);
+  if (event.key === null || event.key === (owner ? accountRunsKey(owner) : GUEST_RUNS_KEY)
+    || (owner && event.key === OFFLINE_QUEUE_KEY)) refreshRunSummary();
 });
 
 // ── INITIALIZATION ──
 function initApp() {
-  refreshPausePresets();
+  refreshPausePreset();
   // Show browser warning if Web Bluetooth not available and not dismissed this session
   if (!navigator.bluetooth && sessionStorage.getItem('ssv_bwarn') !== '1') {
     const modal = document.getElementById('browserWarnModal');
@@ -57,24 +82,16 @@ function initApp() {
     if (stateEl) stateEl.textContent = pripravaOn ? 'ON' : 'OFF';
   }
 
+  if (pripravaOn) {
+    const durata = discipline === 'letna' ? '3:00' : '1:00';
+    const desc = document.getElementById('pripravaDesc');
+    if (desc) desc.textContent = 'Odštevalnik ' + durata + ' (' + discipline + ')';
+  }
+
   if (typeof setDisplay === 'function') setDisplay(0, '');
 
-  // Restore last run and PR strips from local cache on init (instant)
-  if (history.length > 0) {
-    const prRun = history.reduce((best, r) => (!best || r.ms < best.ms) ? r : best, null);
-    if (prRun) {
-      pr = prRun.ms;
-      const prTimeEl = document.getElementById('prTime');
-      const prStrip = document.getElementById('prStrip');
-      if (prTimeEl && typeof fmtFull === 'function') prTimeEl.textContent = fmtFull(pr);
-      if (prStrip) prStrip.style.opacity = '1';
-    }
-    const lastTimeEl = document.getElementById('lastTime');
-    const lastStrip = document.getElementById('lastStrip');
-    if (lastTimeEl) lastTimeEl.textContent = history[0].time;
-    if (lastStrip) lastStrip.style.opacity = '1';
-    if (typeof updateTodayBestUI === 'function') updateTodayBestUI();
-  }
+  claimLegacyRunCache(accountId(authToken));
+  refreshRunSummary();
 
   // Restore ekipa - highlight preset button if it matches, otherwise show in custom input
   const ekipaIsPreset = [...document.querySelectorAll('.ekipa-opt')].some(b => b.dataset.e === ekipa);
@@ -89,19 +106,23 @@ function initApp() {
 
   // Logged-in startup sync & silent token refresh
   if (authToken) {
-    if (typeof checkMigration === 'function') {
-      try { checkMigration(); }
-      catch { showToast('Lokalnih rezultatov ni bilo mogoče prebrati.'); }
-    }
+    try { checkMigration(); }
+    catch { showToast('Lokalnih rezultatov ni bilo mogoče prebrati.'); }
     if (typeof syncRunsFromServer === 'function') syncRunsFromServer();
     if (typeof flushOfflineQueue === 'function') flushOfflineQueue();
 
     try {
-      const payload = JSON.parse(atob(authToken.split('.')[1]));
+      const token = authToken;
+      const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
       if (payload.exp && (payload.exp - Date.now() / 1000) < 2 * 86400) {
         if (typeof apiPost === 'function') {
           apiPost('/auth/refresh', {})
-            .then(d => { if (d && d.token) { authToken = d.token; localStorage.setItem('ssv_token', authToken); } })
+            .then(d => {
+              if (d?.token && authToken === token && localStorage.getItem('ssv_token') === token) {
+                authToken = d.token;
+                localStorage.setItem('ssv_token', authToken);
+              }
+            })
             .catch(() => {});
         }
       }

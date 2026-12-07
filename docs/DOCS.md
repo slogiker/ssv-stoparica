@@ -325,9 +325,9 @@ cd .. && ./dev-start.sh
 **`dev-start.sh`** starts:
 - Backend on `:4827`
 - Python dev proxy on `:8080` (routes `/api/` → `:4827`, serves frontend static files)
-- Chrome with a fresh throwaway profile (no cache, no service worker state)
+- Chrome with a fresh profile
 
-Dev account: `test / test`
+Set `SSV_PREVIEW_FIXTURES=1` for the isolated demo account.
 
 ---
 

@@ -183,12 +183,11 @@
           <button type="button" class="setting-select" data-pause="180" aria-pressed="false" onclick="setPripravaPause(180)">3 min</button>
         </div>
         <div class="cue-previews">
-          <button type="button" class="setting-select" onclick="playPauseCue('begin', true)">▶ Začetek premora</button>
-          <button type="button" class="setting-select" onclick="playPauseCue('end', true)">▶ Konec premora</button>
+          <button type="button" class="setting-select" onclick="previewPauseCue()">▶ Začetek premora</button>
         </div>
       </div>
       <h2 class="settings-group">Zvok</h2>
-      <a class="setting-select" href="sound-lab.html" target="_blank" rel="noopener">Uredi piska premora</a>
+      <a class="setting-select" href="sound-lab.html" target="_blank" rel="noopener">Odpri Sound Lab</a>
       <div class="setting-row">
         <div class="setting-info">
           <div class="setting-name">Zvok ob startu</div>
@@ -509,6 +508,7 @@
 <div class="toast" id="toast"></div>
 
 <script src="error-guard.js"></script>
+<script src="js/run-storage.js"></script>
 <script src="sounds.js"></script>
 <script src="js/state.js"></script>
 <script src="js/api.js"></script>
@@ -519,6 +519,6 @@
 <script src="js/timer.js"></script>
 <script src="js/auth.js"></script>
 <!-- Bypass any cached entrypoint that could register the retired worker. -->
-<script src="app.js?v=web-only"></script>
+<script src="app.js?v=single-cue"></script>
 </body>
 </html>

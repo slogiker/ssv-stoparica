@@ -1,7 +1,7 @@
 // SSV Stoparica - History Main Script
 
 const API = '/api';
-const authToken = localStorage.getItem('ssv_token') || null;
+let authToken = null;
 
 function escapeHtml(str) {
   if (!str) return '';
@@ -71,58 +71,26 @@ function parseDateSafe(val) {
 
 // ── LOAD RUNS ──
 async function loadRuns() {
-  if (authToken) {
+  runsLoadFailed = false;
+  const token = authToken = safeStorage.local.get('ssv_token');
+  const owner = accountId(token);
+  if (owner && navigator.onLine !== false) {
     try {
-      const r = await fetch(API + '/runs', { headers: { 'Authorization': 'Bearer ' + authToken } });
+      const r = await fetch(API + '/runs', { headers: { Authorization: 'Bearer ' + token } });
       if (!r.ok) throw new Error();
       const data = await r.json();
-      if (localStorage.getItem('ssv_token') !== authToken) return;
-      runs = data.map(r => {
-        const d = parseDateSafe(r.datum);
-        return {
-          id: r.id,
-          datum: d.toLocaleString('sl-SI'),
-          datumIso: d.toISOString(),
-          ekipa: r.ekipa || '-',
-          disc: r.disciplina,
-          ms: Math.round((r.cas_s || 0) * 1000),
-          time: fmtFull(Math.round((r.cas_s || 0) * 1000))
-        };
-      });
-    } catch (e) {
-      if (localStorage.getItem('ssv_token') !== authToken) return;
+      if (safeStorage.local.get('ssv_token') !== token) return;
+      saveAccountRuns(owner, data.map(serverRun));
+    } catch {
+      if (safeStorage.local.get('ssv_token') !== token) return;
       runsLoadFailed = true;
-      try {
-        const cached = JSON.parse(localStorage.getItem('ssv_h') || '[]');
-        if (Array.isArray(cached)) runs = cached.map(r => {
-          const d = parseDateSafe(r.datumIso || r.datum);
-          const ms = Math.round(r.ms || 0);
-          return { ...r, datum: d.toLocaleString('sl-SI'), datumIso: d.toISOString(), ms, time: r.time || fmtFull(ms) };
-        });
-      } catch (_) { /* Leave existing results untouched if cache cannot be read. */ }
-      showToast(runs.length ? 'Napaka pri nalaganju rezultatov. Prikazani so shranjeni rezultati.' : 'Napaka pri nalaganju rezultatov.');
+      showToast('Prikazani so lokalno shranjeni rezultati.');
     }
-  } else {
-    // Guest: read from localStorage
-    let stored = JSON.parse(localStorage.getItem('ssv_h') || '[]');
-    const oneWeek = 7 * 86400000;
-    const now = Date.now();
-    const filtered = stored.filter(h => !h._ts || (now - h._ts) < oneWeek);
-    if (filtered.length !== stored.length) {
-      stored = filtered;
-      localStorage.setItem('ssv_h', JSON.stringify(stored));
-    }
-    runs = stored.map(r => {
-      const d = parseDateSafe(r.datumIso || r.datum);
-      return {
-        ...r,
-        datum: d.toLocaleString('sl-SI'),
-        datumIso: d.toISOString(),
-        ms: Math.round((r.ms || 0)),
-        time: r.time || fmtFull(Math.round((r.ms || 0)))
-      };
-    });
   }
+  runs = owner ? readAccountRuns(owner) : readGuestRuns().map(run => {
+    const date = parseDateSafe(run.datumIso || run.datum);
+    return { ...run, datum: date.toLocaleString('sl-SI'), datumIso: date.toISOString(), time: fmtFull(run.ms) };
+  });
   buildHistoryView();
   buildTeamFilters();
 }
@@ -131,8 +99,9 @@ async function loadRuns() {
 function buildHistoryView() {
   saveFilterState();
   const filtered = getHvFiltered();
-  hvChecked = new Set([...hvChecked].filter(id => filtered.some(r => r.id === id)));
   const container = document.getElementById('hvRuns');
+  const visible = new Set(filtered.map(run => run.id));
+  hvChecked = container ? new Set([...hvChecked].filter(id => visible.has(id))) : visible;
   if (container) {
     container.innerHTML = '';
     if (!filtered.length) {
@@ -220,8 +189,8 @@ function makeRunItem(r) {
     <div class="hv-run-check${hvChecked.has(r.id) ? ' checked' : ''}"></div>
     <span class="hv-run-id">#${r.id}</span>
     <div class="hv-run-body">
-      <span class="hv-run-time">${r.time}</span>
-      <span class="hv-run-meta">${escapeHtml(r.ekipa)} \u00b7 ${r.disc === 'zimska' ? 'Zimska' : 'Letna'} \u00b7 ${r.datum}</span>
+      <span class="hv-run-time">${escapeHtml(r.time)}</span>
+      <span class="hv-run-meta">${escapeHtml(r.ekipa)} \u00b7 ${r.disc === 'zimska' ? 'Zimska' : 'Letna'} \u00b7 ${escapeHtml(r.datum)}${r.pending ? ' · Čaka na sinhronizacijo' : ''}</span>
     </div>
     <button type="button" class="hv-run-hover-del" aria-label="Izbriši rezultat">Izbriši</button>`;
 
@@ -241,19 +210,22 @@ async function deleteRuns(ids) {
   deletionInProgress = true;
   const deleted = [];
   try {
-    if (authToken) {
+    const owner = accountId(authToken);
+    if (safeStorage.local.get('ssv_token') !== authToken) { await loadRuns(); return; }
+    if (owner) {
       for (const id of ids) {
+        if (id < 0 || safeStorage.local.get('ssv_token') !== authToken) continue;
         try {
           const response = await fetch(API + '/runs/' + encodeURIComponent(id), {
-            method: 'DELETE', headers: { 'Authorization': 'Bearer ' + authToken }
+            method: 'DELETE', headers: { Authorization: 'Bearer ' + authToken },
           });
-          if (response.ok) deleted.push(id);
-        } catch (_) { /* Keep failed items for retry. */ }
+          if (response.ok || response.status === 404) deleted.push(id);
+        } catch { /* Leave failed deletions visible. */ }
       }
+      const cached = readStoredRuns(accountRunsKey(owner));
+      saveAccountRuns(owner, cached.filter(run => !deleted.includes(run.id)));
     } else {
-      // Preserve the original guest records and their metadata.
-      const stored = JSON.parse(localStorage.getItem('ssv_h') || '[]');
-      localStorage.setItem('ssv_h', JSON.stringify(stored.filter(r => !ids.includes(r.id))));
+      saveGuestRuns(readGuestRuns().filter(run => !ids.includes(run.id)));
       deleted.push(...ids);
     }
     runs = runs.filter(r => !deleted.includes(r.id));
@@ -342,7 +314,7 @@ function updateHvStats() {
     document.getElementById('hvPR').textContent = '-';
     document.getElementById('hvAvg').textContent = '-';
     document.getElementById('hvCount').textContent = '0';
-    document.getElementById('hvChart').innerHTML = '';
+    renderChart([]);
     return;
   }
   const best = statsItems.reduce((b, r) => r.ms < b.ms ? r : b);
@@ -384,6 +356,21 @@ function updateAllCheckmarksUI() {
 }
 
 // ── INIT ──
+window.addEventListener('storage', event => {
+  const owner = accountId(authToken);
+  if (event.key === 'ssv_token' || event.key === null || (owner && event.key === OFFLINE_QUEUE_KEY)
+    || event.key === (owner ? accountRunsKey(owner) : GUEST_RUNS_KEY)) {
+    if (!deletionInProgress) {
+      const currentToken = safeStorage.local.get('ssv_token');
+      if (currentToken !== authToken) loadRuns();
+      else {
+        runs = owner ? readAccountRuns(owner) : readGuestRuns();
+        buildHistoryView();
+        buildTeamFilters();
+      }
+    }
+  }
+});
 restoreFilterState();
 loadRuns();
 initResizers();

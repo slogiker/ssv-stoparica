@@ -50,7 +50,7 @@ class HistoryUX(unittest.TestCase):
         self.assertEqual(self.errors, [])
         self.assertEqual(self.page.locator('#hvCount').inner_text(), '1')
     def test_failed_delete_keeps_result_and_selection(self):
-        self.page.add_init_script("localStorage.setItem('ssv_token','test');")
+        self.page.add_init_script("localStorage.setItem('ssv_token','header.eyJpZCI6MX0.signature');")
         self.page.route('**/api/runs', lambda route: route.fulfill(json=[{'id':1,'datum':'2026-01-01T10:00:00Z','cas_s':12,'disciplina':'zimska','ekipa':'A'}]))
         self.page.route('**/api/runs/1', lambda route: route.fulfill(status=500, body='failure'))
         self.page.on('dialog', lambda dialog: dialog.accept())
@@ -111,7 +111,7 @@ class HistoryUX(unittest.TestCase):
         self.assertEqual(self.page.evaluate("localStorage.getItem('ssv_token')"), 'other-account')
 
     def test_batch_partial_failure_and_cancel(self):
-        self.page.add_init_script("localStorage.setItem('ssv_token','test');")
+        self.page.add_init_script("localStorage.setItem('ssv_token','header.eyJpZCI6MX0.signature');")
         self.page.route('**/api/runs', lambda route: route.fulfill(json=[{'id':i,'datum':'2026-01-01T10:00:00Z','cas_s':12,'disciplina':'zimska','ekipa':'A'} for i in [1,2]]))
         self.page.route('**/api/runs/*', lambda route: route.fulfill(status=204 if route.request.url.endswith('/1') else 500))
         self.page.goto(self.url + '/history.html')

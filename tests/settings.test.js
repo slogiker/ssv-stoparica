@@ -5,8 +5,8 @@ const fs = require('node:fs');
 function app(saved = {}) {
   const store = {...saved};
   const elements = {};
-  const context = vm.createContext({console, localStorage: {getItem: k => store[k] ?? null, setItem: (k,v) => store[k] = String(v)}, document: {getElementById: id => elements[id] ||= {value:'', textContent:'', className:'', style:{}}, querySelectorAll: () => []}, window: {addEventListener(){}, matchMedia(){return {matches:false}}}, navigator:{}, setTimeout, clearTimeout, requestAnimationFrame(){}, cancelAnimationFrame(){}});
-  for (const f of ['state','ui','timer']) vm.runInContext(fs.readFileSync(`frontend/js/${f}.js`, 'utf8'), context);
+  const context = vm.createContext({console, performance:{now: () => 1}, localStorage: {getItem: k => store[k] ?? null, setItem: (k,v) => store[k] = String(v)}, document: {getElementById: id => elements[id] ||= {value:'', textContent:'', className:'', style:{}}, querySelectorAll: () => []}, window: {addEventListener(){}, matchMedia(){return {matches:false}}}, navigator:{}, setTimeout, clearTimeout, requestAnimationFrame(){}, cancelAnimationFrame(){}});
+  for (const f of ['run-storage','audio-preset-renderer','state','ui','timer']) vm.runInContext(fs.readFileSync(`frontend/js/${f}.js`, 'utf8'), context);
   return {context, store, elements, run: s => vm.runInContext(s, context)};
 }
 test('pause defaults to existing 2.5 seconds and persists bounded values', () => {
@@ -24,7 +24,7 @@ test('pause defaults to existing 2.5 seconds and persists bounded values', () =>
 
 test('preparation completion schedules chosen pause and uses distinct cue', () => {
   const a = app();
-  a.run(`setPripravaPause(7); _pripravaEnd = Date.now() - 1; var delay; var cue; setTimeout = (fn, ms) => { delay = ms; return 1; }; playPauseCue = phase => { cue = phase; return 0; }; tickPriprava()`);
+  a.run(`setPripravaPause(7); _pripravaEnd = performance.now() - 1; var delay; var cue; setTimeout = (fn, ms) => { delay = ms; return 1; }; playCue = preset => { cue = preset; }; _pausePreset = 'begin'; tickPriprava()`);
   assert.equal(a.run('delay'), 7000);
   assert.equal(a.run('cue'), 'begin');
   assert.equal(a.elements.timerMain.textContent, '00:07');
@@ -33,7 +33,7 @@ test('preparation completion schedules chosen pause and uses distinct cue', () =
 
 test('zero pause starts the signal without scheduling a wait', () => {
   const a = app();
-  a.run('setPripravaPause(0); _pripravaEnd = Date.now() - 1; var starts = 0; startSoundPhase = () => starts++; tickPriprava()');
+  a.run('setPripravaPause(0); _pripravaEnd = performance.now() - 1; var starts = 0; startSoundPhase = () => starts++; tickPriprava()');
   assert.equal(a.run('starts'), 1);
   assert.equal(a.run('_pripravaPauseTimeout'), null);
 });
@@ -72,7 +72,7 @@ test('preparation duration is independent per discipline and uses match defaults
 
 test('timer uses configured preparation duration on both displays', async () => {
   const a = app();
-  a.run("setDisc('zimska'); setPripravaDuration(425); pripravaOn = true; unlockAudio = () => {}; vibrate = () => {}; previewPrepCue = () => {};");
+  a.run("setDisc('zimska'); setPripravaDuration(425); pripravaOn = true; unlockAudio = () => {}; vibrate = () => {}; playLoudPrepTone = () => {};");
   await a.run('handleStart()');
   assert.equal(a.elements.timerMain.textContent, '07:05');
   assert.equal(a.elements.lsTimer.textContent, '07:05');

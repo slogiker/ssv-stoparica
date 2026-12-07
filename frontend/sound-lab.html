@@ -1,20 +1,93 @@
-<!doctype html>
-<html lang="sl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Piska premora – SSV</title><link rel="stylesheet" href="sound-lab.css"></head>
-<body><main><header><div><h1>Piska premora</h1><p>Izvirni pisk <strong>880 + 1320 Hz</strong> je privzet za oba trenutka. Preizkušanje ne spreminja štoparice.</p></div><a href="/">Nazaj na štoparico</a></header>
-<div class="toolbar"><label>Pisk <select id="phase"><option value="begin">Začetek premora</option><option value="end">Konec premora</option></select></label><p id="version"></p></div>
-<div class="lab-grid"><fieldset><legend>Ton in višina</legend>
-<label>Osnovni ton <select id="wave"><option value="sine">Sinus</option><option value="triangle">Trikotni</option><option value="square">Pravokotni</option><option value="sawtooth">Žagasti</option></select></label>
-<label>Frekvenca (Hz) <input id="frequency" type="range" min="100" max="3000" step="1"><output></output></label>
-<label>Drugi ton <select id="overtone"><option value="sine">Sinus</option><option value="triangle">Trikotni</option><option value="square">Pravokotni</option><option value="sawtooth">Žagasti</option></select></label>
-<label>Frekvenčno razmerje tonov <input id="ratio" type="range" min="1" max="3" step="0.01"><output></output></label>
-<label>Ravnovesje tonov <input id="mix" type="range" min="0" max="1" step="0.01"><output></output></label></fieldset>
-<fieldset><legend>Trajanje in glasnost</legend>
-<label>Trajanje (ms) <input id="duration" type="range" min="80" max="1500" step="10"><output></output></label>
-<label>Čas naraščanja (ms) <input id="attack" type="range" min="0" max="100" step="1"><output></output></label>
-<label>Čas izzvenevanja (ms) <input id="release" type="range" min="10" max="300" step="1"><output></output></label>
-<label>Glasnost <input id="gain" type="range" min="0" max="1" step="0.01"><output></output></label></fieldset>
-<fieldset class="listen"><legend>Poslušaj in primerjaj</legend>
-<div class="buttons"><button id="preview-b" class="primary">B: poslušaj spremembe</button><button id="preview-a">A: shranjeni pisk</button><button id="preview-original">Izvirni pisk</button><button id="stop">Ustavi</button></div>
-<button id="reset">Naloži izvirnik v urejevalnik</button><p id="status" role="status" aria-live="polite"></p></fieldset></div>
-<div class="toolbar footer"><label>Prejšnje različice <select id="history"><option value="">Izberite različico</option></select></label><button id="restore">Naloži v predogled</button><button id="save" class="primary" disabled>OK – shrani izbrani pisk za vse</button></div></main>
-<script src="js/audio-preset-renderer.js"></script><script src="sound-lab.js"></script></body></html>
+<!DOCTYPE html>
+<html lang="sl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111622">
+  <title>Sound Lab · SSV Stoparica</title>
+  <link rel="stylesheet" href="sound-lab.css">
+  <script defer src="js/audio-preset-renderer.js"></script>
+  <script defer src="sound-lab-waveform.js"></script>
+  <script defer src="sound-lab.js"></script>
+</head>
+<body>
+  <main>
+    <a class="back" href="/">← Stoparica</a>
+    <header>
+      <p class="product">Sound Lab</p>
+      <h1>Začetek premora</h1>
+      <p id="active-source">Aktivni zvok · privzeti</p>
+    </header>
+
+    <section class="card comparison" aria-labelledby="comparison-title">
+      <div class="comparison-header">
+        <h2 id="comparison-title">Primerjava zvoka</h2>
+        <button id="stop" type="button" disabled>Ustavi</button>
+      </div>
+      <div class="comparison-tracks">
+        <div class="comparison-row comparison-active">
+          <button id="preview-active" type="button" aria-label="Predvajaj A, aktivni zvok">
+            <span aria-hidden="true">▶ A</span> Aktivni zvok
+          </button>
+          <canvas id="waveform-active" class="waveform" width="640" height="96" role="img"></canvas>
+        </div>
+        <div class="comparison-row comparison-draft">
+          <button id="preview" type="button" aria-label="Predvajaj B, zvok iz urejevalnika">
+            <span aria-hidden="true">▶ B</span> Zvok iz urejevalnika
+          </button>
+          <canvas id="waveform-draft" class="waveform" width="640" height="96" role="img"></canvas>
+        </div>
+        <div class="waveform-scale" aria-hidden="true">
+          <span>0 ms</span><span id="waveform-end"></span>
+        </div>
+      </div>
+      <p class="waveform-note" id="waveform-note" hidden>Valovne oblike trenutno niso na voljo. Zvok lahko vseeno predvajate.</p>
+      <div class="buttons">
+        <button id="save" class="primary" type="button">Shrani na tej napravi</button>
+        <button id="load" type="button">Naloži aktivni zvok</button>
+      </div>
+      <p class="waveform-note" id="draft-note" hidden>Neshranjene spremembe v zvoku B.</p>
+      <p id="status" role="status"></p>
+    </section>
+
+    <form id="editor" autocomplete="off">
+      <section class="card" aria-labelledby="basics">
+        <h2 id="basics">Osnovne nastavitve</h2>
+        <div class="fields" id="basic-fields"></div>
+        <p id="validation" class="validation" aria-live="polite"></p>
+      </section>
+
+      <details class="card">
+        <summary>Napredne nastavitve</summary>
+        <fieldset><legend>Drugi oscilator in višina tona</legend><div class="fields" id="tone-fields"></div></fieldset>
+        <fieldset><legend>Ovojnica in ponavljanje</legend><div class="fields" id="timing-fields"></div></fieldset>
+        <p>Daljši pisk se prekine ob izteku premora.</p>
+        <fieldset><legend>Filtri in učinki</legend><div class="fields" id="effect-fields"></div></fieldset>
+      </details>
+    </form>
+
+    <details class="card" id="manage">
+      <summary>Upravljanje zvoka</summary>
+      <div class="buttons">
+        <button id="import" type="button">Uvozi datoteko</button>
+        <input id="file" type="file" accept=".json,application/json" hidden>
+        <button id="export" type="button">Izvozi datoteko</button>
+        <button id="default" type="button">Naloži izvirnik</button>
+        <button id="use-shared" type="button" hidden>Odstrani lokalni zvok</button>
+      </div>
+      <section id="publishing" hidden>
+        <h2>Skupni zvok</h2>
+        <p>Objava nastavi zvok za uporabnike brez lokalne izbire.</p>
+        <div class="buttons">
+          <button id="publish" type="button">Objavi za vse</button>
+          <button id="load-shared" type="button">Naloži skupni zvok</button>
+        </div>
+        <label id="version-control" hidden>
+          Prejšnje objave
+          <select id="versions"><option value="">Izberite različico</option></select>
+        </label>
+      </section>
+    </details>
+  </main>
+</body>
+</html>

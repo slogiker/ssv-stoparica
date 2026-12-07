@@ -164,7 +164,7 @@ function setupResizer(el, body, side) {
     if (side === 'right') sw = Math.max(160, startSW - dx);
     body.style.setProperty('--hv-cols', `${fw}px 4px 1fr 4px ${sw}px`);
   });
-  el.addEventListener('pointerup', () => el.classList.remove('dragging'));
+  el.addEventListener('lostpointercapture', () => el.classList.remove('dragging'));
 }
 
 function historyBack() {

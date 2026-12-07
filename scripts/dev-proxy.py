@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """
-Dev proxy - serves frontend static files and forwards /api/* to backend on port 3000.
+Dev proxy - serves frontend static files and forwards /api/* to backend on port 4827.
 Usage: python3 dev-proxy.py [port]
 """
 import os, sys, shutil
-from http.server import HTTPServer, SimpleHTTPRequestHandler
+from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 import urllib.request, urllib.error
 
-BACKEND  = 'http://localhost:4827'
+BACKEND  = 'http://127.0.0.1:' + os.environ.get('SSV_DEV_API_PORT', '4827')
 FRONTEND = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'frontend')
 
 
@@ -23,7 +23,7 @@ class DevHandler(SimpleHTTPRequestHandler):
                    if k.lower() not in ('host', 'content-length', 'transfer-encoding')}
         req = urllib.request.Request(url, data=body, headers=headers, method=self.command)
         try:
-            with urllib.request.urlopen(req) as resp:
+            with urllib.request.urlopen(req, timeout=30) as resp:
                 self.send_response(resp.status)
                 for k, v in resp.headers.items():
                     if k.lower() != 'transfer-encoding':
@@ -59,4 +59,4 @@ if __name__ == '__main__':
     print(f'Dev proxy running on http://localhost:{port}')
     print(f'  Static: {FRONTEND}')
     print(f'  API:    {BACKEND}')
-    HTTPServer(('', port), DevHandler).serve_forever()
+    ThreadingHTTPServer(('127.0.0.1', port), DevHandler).serve_forever()

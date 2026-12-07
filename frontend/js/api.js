@@ -46,9 +46,9 @@ async function apiPost(path, body, token = authToken) {
   }, path === '/runs' && !body.request_id ? 0 : 2);
 }
 
-async function apiGet(path) {
+async function apiGet(path, token = authToken) {
   return _withRetry(async () => {
-    const r = await fetch(API + path, { headers: { 'Authorization': 'Bearer ' + authToken } });
+    const r = await fetch(API + path, { headers: { 'Authorization': 'Bearer ' + token } });
     const data = await _safeJson(r);
     if (!r.ok) throw new Error(data.napaka || 'Napaka strežnika.');
     return data;
@@ -76,6 +76,10 @@ async function apiPut(path, body) {
 }
 
 // ── OFFLINE QUEUE ──
+function createRunRequestId() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
 let _offlineQueueTimer = null;
 function scheduleFlushOfflineQueue(delayMs = 10000) {
   if (_offlineQueueTimer) return;
@@ -105,10 +109,15 @@ function writeOfflineQueue(q) {
   if (typeof safeStorage !== 'undefined') safeStorage.local.set('ssv_offline_queue', value);
   else localStorage.setItem('ssv_offline_queue', value);
 }
+function acknowledgeOfflineRun(owner, requestId) {
+  const queue = readOfflineQueue();
+  if (queue) writeOfflineQueue(queue.filter(item => item && !(item.ownerId === owner
+    && (item.requestId || item.request_id) === requestId)));
+}
 function enqueueOfflineRun(item) {
   const q = readOfflineQueue();
   if (!q) return false;
-  if (!q.some(x => x.ownerId === item.ownerId && x.requestId === item.requestId)) q.push(item);
+  if (!q.some(x => x && x.ownerId === item.ownerId && (x.requestId || x.request_id) === item.requestId)) q.push(item);
   writeOfflineQueue(q);
   return true;
 }
@@ -117,19 +126,22 @@ function flushOfflineQueue() {
   if (_offlineFlush) return _offlineFlush;
   const token = authToken;
   const ownerId = token && offlineOwner(token);
-  if (!ownerId) return Promise.resolve();
+  if (!ownerId || (typeof navigator !== 'undefined' && navigator.onLine === false)) return Promise.resolve();
   _offlineFlush = (async () => {
     const q = readOfflineQueue();
     if (!q) return;
     let failed = false, synced = false;
     for (const item of q) {
       if (authToken !== token) break;
-      if (item.ownerId !== ownerId || typeof item.requestId !== 'string' || !item.requestId) continue;
+      const requestId = item?.requestId || item?.request_id;
+      if (item?.ownerId !== ownerId || typeof requestId !== 'string' || !requestId) continue;
       try {
-        await apiPost('/runs', { ekipa: item.ekipa, disciplina: item.disciplina, cas_s: item.cas_s, request_id: item.requestId }, token);
-        // Re-read to avoid discarding entries appended while the request was pending.
-        const current = readOfflineQueue();
-        if (current) writeOfflineQueue(current.filter(x => !(x.ownerId === ownerId && x.requestId === item.requestId)));
+        const saved = await apiPost('/runs', {
+          ekipa: item.ekipa, disciplina: item.disciplina, cas_s: item.cas_s,
+          request_id: requestId, recorded_at: item.recorded_at,
+        }, token);
+        if (typeof cacheSyncedRun === 'function') cacheSyncedRun(ownerId, saved);
+        acknowledgeOfflineRun(ownerId, requestId);
         synced = true;
       } catch { failed = true; }
     }

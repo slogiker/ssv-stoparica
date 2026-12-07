@@ -5,7 +5,6 @@
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
 <meta name="theme-color" content="#080808"/>
 <title>SSV Stoparica - Admin</title>
-<meta name="robots" content="noindex"/>
 <link rel="preconnect" href="https://fonts.googleapis.com"/>
 <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Mono:wght@400;500&family=DM+Sans:wght@300;400;500;700&display=swap" rel="stylesheet"/>
 <link rel="stylesheet" href="style.css"/>
@@ -22,6 +21,7 @@
   .user-name { font-weight:500; color:var(--text); }
   .user-email { font-size:12px; color:var(--muted); }
   .user-meta { font-size:12px; color:var(--muted); text-align:right; line-height:1.4; }
+  .qr-preview[hidden] { display:none; }
 </style>
 </head>
 <body>
@@ -41,7 +41,6 @@
     <div class="admin-box">
       <h3 style="margin-bottom:12px;color:var(--acc)">Nova naprava (Provisioning)</h3>
       <div class="acc-form">
-        <input class="auth-input" id="devLetter" type="text" placeholder="Črka (npr. A)" maxlength="1"/>
         <button class="auth-submit" onclick="generateDevice()">Generiraj UUID-je in QR</button>
       </div>
       
@@ -53,11 +52,11 @@
         
         <div style="text-align:center;margin-top:20px">
           <div class="qr-preview"><canvas id="qrCanvas"></canvas></div>
-          <div class="setting-desc" id="resUrl" style="word-break:break-all;margin-top:8px"></div>
+          <a class="setting-desc" id="resUrl" style="display:block;word-break:break-all;margin-top:8px"></a>
+          <p class="setting-desc" id="qrError" role="status" hidden></p>
         </div>
 
-        <button class="auth-submit" style="margin-top:20px;background:var(--blue)" onclick="flashDevice()">Flash via Web Serial (Chrome/Edge)</button>
-        <div class="setting-desc" style="text-align:center;margin-top:8px">Web Serial zahteva USB povezavo z ESP32</div>
+        <div class="setting-desc" style="text-align:center;margin-top:8px">Za nalaganje programa na ESP32 uporabite Arduino IDE.</div>
       </div>
     </div>
 

@@ -62,6 +62,8 @@ For local API tests, point `node tools/test-api.js [BASE_URL]` only at an isolat
 
 ---
 
+In the stopwatch settings, open **Sound Lab** to edit the **Začetek premora** cue. **Shrani na tej napravi** applies the sound in the current browser. Use **Upravljanje zvoka** to import or export a preset file. Administrators can publish a shared preset from the same menu.
+
 ## 🛠️ Project Structure
 
 - `frontend/`: Browser interface built with vanilla HTML, CSS and JavaScript.

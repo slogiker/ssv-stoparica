@@ -8,10 +8,10 @@ const router = express.Router();
 router.get('/users', requireAdmin, (req, res) => {
   try {
     const users = db.prepare(`
-      SELECT u.id, u.ime, u.email, u.created_at, COUNT(r.id) AS runs_count
+      SELECT u.id, u.ime, u.email, u.created_at, COALESCE(u.role, 'user') AS role, COUNT(r.id) AS runs_count
       FROM users u
       LEFT JOIN runs r ON u.id = r.user_id
-      GROUP BY u.id, u.ime, u.email, u.created_at
+      GROUP BY u.id
       ORDER BY u.created_at DESC
     `).all();
 
@@ -38,7 +38,7 @@ router.get('/users', requireAdmin, (req, res) => {
     res.json(parsedUsers);
   } catch (e) {
     console.error('Error in GET /api/admin/users:', e);
-    res.status(500).json({ napaka: 'Napaka pri pridobivanju uporabnikov: ' + e.message });
+    res.status(500).json({ napaka: 'Napaka pri pridobivanju uporabnikov.' });
   }
 });
 

@@ -3,7 +3,10 @@
   let storedLogs = [];
   try {
     const raw = sessionStorage.getItem('ssv_console_logs');
-    if (raw) storedLogs = JSON.parse(raw);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) storedLogs = parsed;
+    }
   } catch (_) {}
   window.consoleLogs = storedLogs;
   const maxLogs = 1000;
@@ -77,20 +80,20 @@
   const _fetch = window.fetch.bind(window);
 
   // Attempt silent token refresh. Returns new token string on success, null on failure.
-  async function _tryRefresh(stored) {
-    if (!stored || localStorage.getItem('ssv_token') !== stored) return null;
+  async function _tryRefresh(token) {
+    if (safeStorage.local.get('ssv_token') !== token) return {};
     try {
       const r = await _fetch('/api/auth/refresh', {
         method: 'POST',
-        headers: { Authorization: 'Bearer ' + stored }
+        headers: { Authorization: 'Bearer ' + token }
       });
-      if (!r.ok) return null;
-      const { token } = await r.json();
-      if (localStorage.getItem('ssv_token') !== stored) return null;
-      localStorage.setItem('ssv_token', token);
-      return token;
+      if (!r.ok) return { expired: r.status === 401 };
+      const data = await r.json();
+      if (typeof data.token !== 'string') return {};
+      if (safeStorage.local.get('ssv_token') === token) safeStorage.local.set('ssv_token', data.token);
+      return { nextToken: data.token };
     } catch {
-      return null;
+      return {};
     }
   }
 
@@ -118,25 +121,25 @@
     // On 401, try a silent token refresh and retry the original request once.
     // Skip this for auth routes themselves to avoid infinite loops.
     const url = typeof input === 'string' ? input : (input.url || '');
-    if (res.status === 401 && !url.includes('/api/auth/')) {
-      const stored = localStorage.getItem('ssv_token');
-      const headers = new Headers(init?.headers ?? (typeof input === 'string' ? undefined : input.headers));
-      // Never replay an old account's write with a different login's token.
-      if (!stored || headers.get('Authorization') !== 'Bearer ' + stored) return res;
-      const newToken = await _tryRefresh(stored);
-      if (newToken) {
-        headers.set('Authorization', 'Bearer ' + newToken);
-        const newInit = { ...(init || {}), headers };
+    const requestHeaders = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+    const token = requestHeaders.get('Authorization')?.match(/^Bearer (.+)$/i)?.[1];
+    if (res.status === 401 && token && !url.includes('/api/auth/')) {
+      const { nextToken, expired } = await _tryRefresh(token);
+      if (nextToken && safeStorage.local.get('ssv_token') === nextToken) {
+        requestHeaders.set('Authorization', 'Bearer ' + nextToken);
+        const newInit = {
+          ...(init || {}),
+          headers: requestHeaders
+        };
         try {
           res = await doRequest(newInit);
         } catch (e) {
           if (typeof showToast === 'function') showToast('Ni internetne povezave.');
           throw e;
         }
-      } else if (localStorage.getItem('ssv_token') === stored) {
-        // Refresh failed for the current session; signal app to log out
-        localStorage.removeItem('ssv_token');
-        window.dispatchEvent(new Event('ssv:logout'));
+      } else if (expired && safeStorage.local.get('ssv_token') === token) {
+        safeStorage.local.remove('ssv_token');
+        window.dispatchEvent(new CustomEvent('ssv:logout', { detail: token }));
       }
     }
 
@@ -210,17 +213,24 @@
   };
 
   // --- Safe storage ---
-  const memStore = new Map();
   function makeStorage(store) {
+    const fallback = new Map();
     return {
       get(key) {
-        try { return store.getItem(key); } catch { return memStore.get(key) ?? null; }
+        if (fallback.has(key)) return fallback.get(key);
+        try { return store?.getItem(key) ?? null; } catch { return null; }
       },
       set(key, val) {
-        try { store.setItem(key, val); } catch { memStore.set(key, val); }
+        try {
+          store.setItem(key, val);
+          fallback.delete(key);
+        } catch { fallback.set(key, String(val)); }
       },
       remove(key) {
-        try { store.removeItem(key); } catch { memStore.delete(key); }
+        try {
+          store.removeItem(key);
+          fallback.delete(key);
+        } catch { fallback.set(key, null); }
       }
     };
   }
@@ -229,10 +239,9 @@
   try { sessionStorage.getItem('__test__'); _ss = sessionStorage; } catch { _ss = null; }
 
   window.safeStorage = {
-    local: _ls ? makeStorage(_ls) : { get: k => memStore.get('l:'+k) ?? null, set: (k,v) => memStore.set('l:'+k,v), remove: k => memStore.delete('l:'+k) },
-    session: _ss ? makeStorage(_ss) : { get: k => memStore.get('s:'+k) ?? null, set: (k,v) => memStore.set('s:'+k,v), remove: k => memStore.delete('s:'+k) }
+    local: makeStorage(_ls),
+    session: makeStorage(_ss),
   };
-
   // --- iOS viewport fix ---
   function setVh() {
     document.documentElement.style.setProperty('--real-vh', (window.innerHeight * 0.01) + 'px');

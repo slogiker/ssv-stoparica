@@ -209,18 +209,20 @@ function closeSettings() {
 
 // ── WAKE LOCK ──
 let wakeLock = null;
+let wakeLockPending = false;
 async function requestWakeLock() {
-  if (wakeLock) return;
+  if (wakeLock || wakeLockPending || !navigator.wakeLock) return;
+  wakeLockPending = true;
   try {
-    if ('wakeLock' in navigator) {
-      wakeLock = await navigator.wakeLock.request('screen');
-      wakeLock.addEventListener('release', () => { wakeLock = null; });
-    }
-  } catch (e) { }
+    const lock = await navigator.wakeLock.request('screen');
+    if (!isRunning && !soundPlaying) { await lock.release(); return; }
+    wakeLock = lock;
+    lock.addEventListener('release', () => { if (wakeLock === lock) wakeLock = null; });
+  } catch {} finally { wakeLockPending = false; }
 }
 function releaseWakeLock() {
   if (wakeLock) {
-    wakeLock.release();
+    wakeLock.release().catch(() => {});
     wakeLock = null;
   }
 }
@@ -259,7 +261,8 @@ function exportCSV() {
   }
   const lines = ['id,ekipa,disciplina,cas_s,cas_format,datum'];
   for (const r of history) {
-    const ek = (r.ekipa || '').replace(/"/g, '""');
+    const name = r.ekipa || '';
+    const ek = (/^[=+@|\-\t\r\n]/.test(name) ? '\t' + name : name).replace(/"/g, '""');
     const cas_s = (r.ms / 1000).toFixed(3);
     lines.push(`${r.id},"${ek}",${r.disc || ''},${cas_s},${r.time},${r.datum}`);
   }
@@ -294,9 +297,8 @@ window.openHistoryPanel = openHistoryPanel;
 function closeHistoryPanel() {
   const panel = document.getElementById('historyPanel');
   if (panel) panel.classList.remove('open');
-  if (typeof syncRunsFromServer === 'function') {
-    syncRunsFromServer();
-  }
+  refreshRunSummary();
+  if (authToken && navigator.onLine !== false) syncRunsFromServer();
 }
 window.closeHistoryPanel = closeHistoryPanel;
 

@@ -14,7 +14,7 @@ services:
   backend:
     build: ./backend
     environment:
-      - JWT_SECRET=${JWT_SECRET:-dev-secret-ssv-stoparica-change-in-prod}
+      - JWT_SECRET=${JWT_SECRET:?Set JWT_SECRET in .env}
       - SSV_BOOTSTRAP_ADMIN=${SSV_BOOTSTRAP_ADMIN:-0}
       - ADMIN_EMAIL=${ADMIN_EMAIL:-}
       - ADMIN_PASSWORD=${ADMIN_PASSWORD:-}
@@ -22,8 +22,6 @@ services:
       - DB_PATH=/app/data/stoparica.db
     volumes:
       - sqlite_data:/app/data
-    ports:
-      - "4827:4827"
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://localhost:4827/api/health"]

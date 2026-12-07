@@ -18,7 +18,7 @@ test('account menu recognizes the role claim used by the backend', () => {
 test('failed notification subscription releases the connection and can be retried', async () => {
   let fail = true;
   let cleanup = 0;
-  const char = { startNotifications: async () => { if (fail) throw new Error('subscription failed'); }, addEventListener() {} };
+  const char = { startNotifications: async () => { if (fail) throw new Error('subscription failed'); }, addEventListener() {}, removeEventListener() {} };
   const gatt = {
     connected: false,
     async connect() { this.connected = true; return this; },
@@ -32,7 +32,7 @@ test('failed notification subscription releases the connection and can be retrie
     DEFAULT_SVC: 'svc', DEFAULT_CHR: 'chr', savedDevices: [],
     _reconnectAttempts: 0, _reconnectDelay: 2000, _reconnectCountdownInterval: null,
     localStorage: { setItem() {}, getItem() { return null; } }, sessionStorage: { getItem() { return null; } },
-    document: { getElementById() { return null; } }, startRssiWatch() {}
+    document: { getElementById() { return null; } }, startRssiWatch() {}, clearSignalUI() {}
   });
   const rejected = assert.rejects(context.bleGattConnect('svc', 'chr'), /subscription failed/);
   await rejected;

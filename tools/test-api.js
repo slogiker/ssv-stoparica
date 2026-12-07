@@ -207,6 +207,19 @@ async function testRuns() {
   const fWild = await req('GET', '/runs?ekipa=Člani%25', null, token);
   ok('search with literal percent does not SQL error -> 200', fWild.status === 200, fWild.status);
 
+  const badFilter = await req('GET', '/runs?ekipa=A&ekipa=B', null, token);
+  ok('ambiguous team filter -> 400', badFilter.status === 400, badFilter.status);
+
+  const requestId = require('node:crypto').randomUUID();
+  const payload = { ekipa: 'Retry check', disciplina: 'zimska', cas_s: 30, request_id: requestId, recorded_at: '2025-01-05T23:15:50.123Z' };
+  const [first, second] = await Promise.all([
+    req('POST', '/runs', payload, token),
+    req('POST', '/runs', payload, token),
+  ]);
+  ok('concurrent retries store one run', [first.status, second.status].sort().join(',') === '200,201'
+    && first.data?.id === second.data?.id);
+  ok('sync preserves the recording date', first.data?.datum === '2025-01-05 23:15:50.123');
+
   // PR
   const rPr = await req('GET', '/runs/pr', null, token);
   ok('GET /runs/pr -> 200', rPr.status === 200, rPr.status);
@@ -294,6 +307,7 @@ async function testAdmin() {
   const adminUsers = await req('GET', '/admin/users', null, adminToken);
   ok('admin GET /admin/users -> 200', adminUsers.status === 200, adminUsers.status);
   ok('admin users list is array', Array.isArray(adminUsers.data), typeof adminUsers.data);
+  ok('admin users list includes current roles', adminUsers.data?.some(user => user.email === ADMIN_EMAIL.trim().toLowerCase() && user.role === 'admin'));
 
   // 4. Admin self-protection
   const myAdminUser = adminUsers.data?.find(u => u.email === ADMIN_EMAIL.trim().toLowerCase());
@@ -310,6 +324,17 @@ async function testAdmin() {
     const userRuns = await req('GET', `/admin/users/${myAdminUser.id}/runs`, null, adminToken);
     ok('admin GET /admin/users/:id/runs -> 200', userRuns.status === 200, userRuns.status);
   }
+}
+
+async function testPauseCue() {
+  console.log('\n[ Sound Lab ]');
+  const cue = await req('GET', '/pause-cues/begin');
+  ok('start-of-break cue is publicly readable', cue.status === 200 && Number.isSafeInteger(cue.data?.version)
+    && typeof cue.data?.preset?.frequency === 'number', cue.status);
+  const end = await req('GET', '/pause-cues/end');
+  ok('separate end-of-break cue is removed', end.status === 404, end.status);
+  const forbidden = await req('PUT', '/pause-cues/begin', { preset: cue.data?.preset, baseVersion: cue.data?.version }, token);
+  ok('shared publication requires an administrator', forbidden.status === 403, forbidden.status);
 }
 
 async function cleanup() {
@@ -355,6 +380,7 @@ async function main() {
     await testRuns();
     await testDevices();
     await testAdmin();
+    await testPauseCue();
   } finally {
     await cleanup().catch(e => console.error('Cleanup error:', e.message));
   }
