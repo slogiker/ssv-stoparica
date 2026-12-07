@@ -1,6 +1,6 @@
-# ⏱️ SSV Stoparica — PWA Stopwatch
+# ⏱️ SSV Stoparica
 
-A professional Progressive Web App (PWA) stopwatch designed for Slovenian firefighter **SSV** (*spajanje sesalnega voda*) competitions. This application replaces traditional hardware displays and speakers with a mobile-first, high-precision timing system.
+A browser stopwatch for Slovenian firefighter **SSV** (*spajanje sesalnega voda*) competitions. The timer and start signals run on the device.
 
 ---
 
@@ -10,7 +10,7 @@ A professional Progressive Web App (PWA) stopwatch designed for Slovenian firefi
 - **🔋 BLE Integration:** Seamlessly connects to wireless **ESP2** stop buttons via Web Bluetooth.
 - **🔊 Official Audio:** Integrated GZS (*Gasilska zveza Slovenije*) start signals for both Summer and Winter disciplines.
 - **📈 Rich Analytics:** Dynamic, responsive graphs and detailed statistics for tracking team performance.
-- **📱 PWA Ready:** Installable on Android and iOS. Works offline and stays awake during competition.
+- **📱 Mobile timing:** Once loaded, the stopwatch can continue timing during a connection loss and queues results for later sync.
 - **💻 Desktop Optimized:** Full-width adaptive layout for large screens and tablets.
 - **👥 Multi-User:** Personal accounts to save results, PRs, and paired BLE devices.
 
@@ -38,19 +38,21 @@ The fastest way to get up and running is using Docker Compose.
 
 ## 🧪 Testing & Accounts
 
-To help you explore the application immediately, the database is automatically seeded with two pre-created accounts:
+For a fresh database, the app creates a demo account with 50 sample runs. Set `ADMIN_EMAIL` and a unique `ADMIN_PASSWORD` before first launch to create an administrator for features such as shared Sound Lab publishing.
 
 ### 👤 Demo User
 Perfect for checking out the stats and history without having to record runs manually.
 - **Login:** `test@ssv.test`
 - **Password:** `test1234`
-- **Data:** Pre-loaded with 50+ realistic timing results across different dates and disciplines.
+- **Data:** Pre-loaded with 50 sample results across different dates and disciplines.
+
+In the stopwatch settings, open **Sound Lab** to edit the **Začetek premora** cue. **Shrani na tej napravi** applies the sound in the current browser. Use **Upravljanje zvoka** to import or export a preset file. Administrators can publish a shared preset from the same menu.
 
 ---
 
 ## 🛠️ Project Structure
 
-- `frontend/`: Vanilla JavaScript PWA (Zero frameworks for maximum performance).
+- `frontend/` contains the browser app in vanilla HTML, CSS, and JavaScript.
 - `backend/`: Node.js + Express API with SQLite persistence.
 - `esp2/`: Arduino firmware for the wireless BLE stop button.
 - `tools/`: Utility scripts for device provisioning and QR code generation.

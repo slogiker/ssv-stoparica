@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="sl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111622">
+  <title>Sound Lab · SSV Stoparica</title>
+  <link rel="stylesheet" href="sound-lab.css">
+  <script defer src="js/audio-preset-renderer.js"></script>
+  <script defer src="sound-lab-waveform.js"></script>
+  <script defer src="sound-lab.js"></script>
+</head>
+<body>
+  <main>
+    <a class="back" href="/">← Stoparica</a>
+    <header>
+      <p class="product">Sound Lab</p>
+      <h1>Začetek premora</h1>
+      <p id="active-source">Aktivni zvok · privzeti</p>
+    </header>
+
+    <section class="card comparison" aria-labelledby="comparison-title">
+      <div class="comparison-header">
+        <h2 id="comparison-title">Primerjava zvoka</h2>
+        <button id="stop" type="button" disabled>Ustavi</button>
+      </div>
+      <div class="comparison-tracks">
+        <div class="comparison-row comparison-active">
+          <button id="preview-active" type="button" aria-label="Predvajaj A, aktivni zvok">
+            <span aria-hidden="true">▶ A</span> Aktivni zvok
+          </button>
+          <canvas id="waveform-active" class="waveform" width="640" height="96" role="img"></canvas>
+        </div>
+        <div class="comparison-row comparison-draft">
+          <button id="preview" type="button" aria-label="Predvajaj B, zvok iz urejevalnika">
+            <span aria-hidden="true">▶ B</span> Zvok iz urejevalnika
+          </button>
+          <canvas id="waveform-draft" class="waveform" width="640" height="96" role="img"></canvas>
+        </div>
+        <div class="waveform-scale" aria-hidden="true">
+          <span>0 ms</span><span id="waveform-end"></span>
+        </div>
+      </div>
+      <p class="waveform-note" id="waveform-note" hidden>Valovne oblike trenutno niso na voljo. Zvok lahko vseeno predvajate.</p>
+      <div class="buttons">
+        <button id="save" class="primary" type="button">Shrani na tej napravi</button>
+        <button id="load" type="button">Naloži aktivni zvok</button>
+      </div>
+      <p class="waveform-note" id="draft-note" hidden>Neshranjene spremembe v zvoku B.</p>
+      <p id="status" role="status"></p>
+    </section>
+
+    <form id="editor" autocomplete="off">
+      <section class="card" aria-labelledby="basics">
+        <h2 id="basics">Osnovne nastavitve</h2>
+        <div class="fields" id="basic-fields"></div>
+        <p id="validation" class="validation" aria-live="polite"></p>
+      </section>
+
+      <details class="card">
+        <summary>Napredne nastavitve</summary>
+        <fieldset><legend>Drugi oscilator in višina tona</legend><div class="fields" id="tone-fields"></div></fieldset>
+        <fieldset><legend>Ovojnica in ponavljanje</legend><div class="fields" id="timing-fields"></div></fieldset>
+        <p>Daljši pisk se prekine ob izteku premora.</p>
+        <fieldset><legend>Filtri in učinki</legend><div class="fields" id="effect-fields"></div></fieldset>
+      </details>
+    </form>
+
+    <details class="card" id="manage">
+      <summary>Upravljanje zvoka</summary>
+      <div class="buttons">
+        <button id="import" type="button">Uvozi datoteko</button>
+        <input id="file" type="file" accept=".json,application/json" hidden>
+        <button id="export" type="button">Izvozi datoteko</button>
+        <button id="default" type="button">Naloži izvirnik</button>
+        <button id="use-shared" type="button" hidden>Odstrani lokalni zvok</button>
+      </div>
+      <section id="publishing" hidden>
+        <h2>Skupni zvok</h2>
+        <p>Objava nastavi zvok za uporabnike brez lokalne izbire.</p>
+        <div class="buttons">
+          <button id="publish" type="button">Objavi za vse</button>
+          <button id="load-shared" type="button">Naloži skupni zvok</button>
+        </div>
+        <label id="version-control" hidden>
+          Prejšnje objave
+          <select id="versions"><option value="">Izberite različico</option></select>
+        </label>
+      </section>
+    </details>
+  </main>
+</body>
+</html>

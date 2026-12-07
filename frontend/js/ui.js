@@ -175,6 +175,12 @@ function togglePwd(id, btn) {
 function openSettings() {
   const panel = document.getElementById('settingsPanel');
   if (panel) panel.classList.add('open');
+  document.getElementById('pripravaPause').value = pripravaPauseSeconds;
+}
+function setPripravaPause(value) {
+  pripravaPauseSeconds = normalizePripravaPause(value);
+  safeStorage.local.set('ssv_priprava_pause', String(pripravaPauseSeconds));
+  document.getElementById('pripravaPause').value = pripravaPauseSeconds;
 }
 function closeSettings() {
   const panel = document.getElementById('settingsPanel');
@@ -183,18 +189,20 @@ function closeSettings() {
 
 // ── WAKE LOCK ──
 let wakeLock = null;
+let wakeLockPending = false;
 async function requestWakeLock() {
-  if (wakeLock) return;
+  if (wakeLock || wakeLockPending || !navigator.wakeLock) return;
+  wakeLockPending = true;
   try {
-    if ('wakeLock' in navigator) {
-      wakeLock = await navigator.wakeLock.request('screen');
-      wakeLock.addEventListener('release', () => { wakeLock = null; });
-    }
-  } catch (e) { }
+    const lock = await navigator.wakeLock.request('screen');
+    if (!isRunning && !soundPlaying) { await lock.release(); return; }
+    wakeLock = lock;
+    lock.addEventListener('release', () => { if (wakeLock === lock) wakeLock = null; });
+  } catch {} finally { wakeLockPending = false; }
 }
 function releaseWakeLock() {
   if (wakeLock) {
-    wakeLock.release();
+    wakeLock.release().catch(() => {});
     wakeLock = null;
   }
 }
@@ -215,33 +223,6 @@ function showToast(msg) {
   t.classList.add('show');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.classList.remove('show'), 2400);
-}
-
-// ── EXPORT CSV ──
-function exportCSV() {
-  if (authToken) {
-    fetch('/api/runs/export', { headers: { 'Authorization': 'Bearer ' + authToken } })
-      .then(r => { if (!r.ok) throw new Error(); return r.blob(); })
-      .then(blob => {
-        const a = Object.assign(document.createElement('a'), {
-          href: URL.createObjectURL(blob), download: 'ssv-rezultati.csv'
-        });
-        a.click(); URL.revokeObjectURL(a.href);
-      })
-      .catch(() => showToast('Izvoz ni uspel.'));
-    return;
-  }
-  const lines = ['id,ekipa,disciplina,cas_s,cas_format,datum'];
-  for (const r of history) {
-    const ek = (r.ekipa || '').replace(/"/g, '""');
-    const cas_s = (r.ms / 1000).toFixed(3);
-    lines.push(`${r.id},"${ek}",${r.disc || ''},${cas_s},${r.time},${r.datum}`);
-  }
-  const a = Object.assign(document.createElement('a'), {
-    href: URL.createObjectURL(new Blob([lines.join('\r\n')], { type: 'text/csv' })),
-    download: 'ssv-rezultati.csv'
-  });
-  a.click(); URL.revokeObjectURL(a.href);
 }
 
 // ── HISTORY IFRAME PANEL ──
@@ -268,9 +249,8 @@ window.openHistoryPanel = openHistoryPanel;
 function closeHistoryPanel() {
   const panel = document.getElementById('historyPanel');
   if (panel) panel.classList.remove('open');
-  if (typeof syncRunsFromServer === 'function') {
-    syncRunsFromServer();
-  }
+  refreshRunSummary();
+  if (authToken && navigator.onLine !== false) syncRunsFromServer();
 }
 window.closeHistoryPanel = closeHistoryPanel;
 

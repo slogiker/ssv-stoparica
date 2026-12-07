@@ -35,10 +35,10 @@ async function _withRetry(fn, retries = 2, delayMs = 3000) {
   }
 }
 
-async function apiPost(path, body) {
+async function apiPost(path, body, token = authToken) {
   return _withRetry(async () => {
     const headers = { 'Content-Type': 'application/json' };
-    if (authToken) headers['Authorization'] = 'Bearer ' + authToken;
+    if (token) headers['Authorization'] = 'Bearer ' + token;
     const r = await fetch(API + path, { method: 'POST', headers, body: JSON.stringify(body) });
     const data = await _safeJson(r);
     if (!r.ok) throw new Error(data.napaka || 'Napaka strežnika.');
@@ -46,9 +46,9 @@ async function apiPost(path, body) {
   });
 }
 
-async function apiGet(path) {
+async function apiGet(path, token = authToken) {
   return _withRetry(async () => {
-    const r = await fetch(API + path, { headers: { 'Authorization': 'Bearer ' + authToken } });
+    const r = await fetch(API + path, { headers: { 'Authorization': 'Bearer ' + token } });
     const data = await _safeJson(r);
     if (!r.ok) throw new Error(data.napaka || 'Napaka strežnika.');
     return data;
@@ -77,6 +77,21 @@ async function apiPut(path, body) {
 
 // ── OFFLINE QUEUE ──
 let _offlineQueueTimer = null;
+let _flushingOfflineQueue = false;
+function createRunRequestId() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function enqueueOfflineRuns(items) {
+  const queue = readOfflineQueue();
+  safeStorage.local.set(OFFLINE_QUEUE_KEY, JSON.stringify([...queue, ...items]));
+  scheduleFlushOfflineQueue(5000);
+}
+
+function acknowledgeOfflineRun(ownerId, requestId) {
+  const remaining = readOfflineQueue().filter(item => item.ownerId !== ownerId || item.request_id !== requestId);
+  safeStorage.local.set(OFFLINE_QUEUE_KEY, JSON.stringify(remaining));
+}
 function scheduleFlushOfflineQueue(delayMs = 10000) {
   if (_offlineQueueTimer) return;
   _offlineQueueTimer = setTimeout(async () => {
@@ -86,33 +101,31 @@ function scheduleFlushOfflineQueue(delayMs = 10000) {
 }
 
 async function flushOfflineQueue() {
-  if (!authToken) return;
-  const raw = typeof safeStorage !== 'undefined' ? safeStorage.local.get('ssv_offline_queue') : localStorage.getItem('ssv_offline_queue');
-  if (!raw) return;
-  let q;
-  try { q = JSON.parse(raw); } catch {
-    if (typeof safeStorage !== 'undefined') safeStorage.local.remove('ssv_offline_queue');
-    else localStorage.removeItem('ssv_offline_queue');
-    return;
-  }
-  if (!q.length) return;
-  const failed = [];
-  for (const item of q) {
-    try {
-      await apiPost('/runs', { ekipa: item.ekipa, disciplina: item.disciplina, cas_s: item.cas_s });
-    } catch {
-      failed.push(item);
+  const ownerId = accountId(authToken);
+  if (!ownerId || _flushingOfflineQueue || navigator.onLine === false) return;
+  const pending = item => item.ownerId === ownerId && typeof item.request_id === 'string';
+  const batch = readOfflineQueue().filter(pending);
+  if (!batch.length) return;
+  _flushingOfflineQueue = true;
+  let synced = 0;
+  try {
+    for (const { ownerId: owner, ekipa, disciplina, cas_s, request_id, recorded_at } of batch) {
+      if (accountId(authToken) !== owner) break;
+      const run = { ekipa, disciplina, cas_s, request_id, recorded_at };
+      try { cacheSyncedRun(owner, await apiPost('/runs', run, authToken)); }
+      catch { break; }
+      acknowledgeOfflineRun(owner, request_id);
+      synced++;
     }
-  }
-  if (failed.length) {
-    if (typeof safeStorage !== 'undefined') safeStorage.local.set('ssv_offline_queue', JSON.stringify(failed));
-    else localStorage.setItem('ssv_offline_queue', JSON.stringify(failed));
-    scheduleFlushOfflineQueue(20000);
-  } else {
-    if (typeof safeStorage !== 'undefined') safeStorage.local.remove('ssv_offline_queue');
-    else localStorage.removeItem('ssv_offline_queue');
-    if (_offlineQueueTimer) { clearTimeout(_offlineQueueTimer); _offlineQueueTimer = null; }
-    showToast('Lokalni vnosi sinhronizirani.');
-    if (typeof syncRunsFromServer === 'function') syncRunsFromServer();
+    if (synced && accountId(authToken) === ownerId) {
+      showToast('Lokalni vnosi sinhronizirani.');
+      syncRunsFromServer();
+    }
+  } finally {
+    _flushingOfflineQueue = false;
+    const currentId = accountId(authToken);
+    if (currentId && readOfflineQueue().some(item => item.ownerId === currentId && item.request_id)) {
+      scheduleFlushOfflineQueue(20000);
+    }
   }
 }

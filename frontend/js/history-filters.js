@@ -65,7 +65,7 @@ function getHvFiltered() {
 
 function getSortedHv(list) {
   if (hvSort === 'best') return [...list].sort((a, b) => a.ms - b.ms);
-  return [...list].sort((a, b) => b.id - a.id);
+  return [...list].sort((a, b) => parseDateSafe(b.datumIso) - parseDateSafe(a.datumIso) || b.id - a.id);
 }
 
 // ── FILTER STATE PERSISTENCE ──
@@ -76,7 +76,9 @@ function saveFilterState() {
 }
 
 function restoreFilterState() {
-  const s = JSON.parse(sessionStorage.getItem('ssv_hv_filters') || 'null');
+  let s;
+  try { s = JSON.parse(sessionStorage.getItem('ssv_hv_filters') || 'null'); }
+  catch { return; }
   if (!s) return;
   hvPeriod = s.period || 'all';
   hvDisc = s.disc || 'all';

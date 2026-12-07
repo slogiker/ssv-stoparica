@@ -4,6 +4,8 @@ const DEFAULT_SVC = '12345678-1234-1234-1234-123456789012';
 const DEFAULT_CHR = '12345678-1234-1234-1234-123456789abc';
 
 let _isConnecting = false;
+let _bleGeneration = 0;
+let _connectedUUIDs = null;
 let _reconnectAttempts = 0;
 const MAX_RECONNECT_ATTEMPTS = 5;
 
@@ -30,46 +32,44 @@ function showBleConfirm() {
   });
 }
 
+function canonicalBleUUID(value) {
+  if (typeof value !== 'string') return null;
+  const uuid = value.toLowerCase();
+  if (/^[0-9a-f]{4}$/.test(uuid)) return '0000' + uuid + '-0000-1000-8000-00805f9b34fb';
+  return /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(uuid) ? uuid : null;
+}
+
 function getDeviceUUIDs() {
-  const params = new URLSearchParams(window.location.search);
-  const svcFromUrl = params.get('device');
-  const chrFromUrl = params.get('char');
-  if (svcFromUrl) {
-    sessionStorage.setItem('ssv_svc', svcFromUrl);
-    localStorage.setItem('ssv_svc', svcFromUrl);
+  const params = new URLSearchParams(location.search);
+  const qrService = canonicalBleUUID(params.get('device'));
+  const qrCharacteristic = canonicalBleUUID(params.get('char'));
+  if (qrService && qrCharacteristic) {
+    sessionStorage.setItem('ssv_svc', qrService);
+    sessionStorage.setItem('ssv_chr', qrCharacteristic);
   }
-  if (chrFromUrl) {
-    sessionStorage.setItem('ssv_chr', chrFromUrl);
-    localStorage.setItem('ssv_chr', chrFromUrl);
+  const sources = [
+    [sessionStorage.getItem('ssv_svc'), sessionStorage.getItem('ssv_chr')],
+    [savedDevices[0]?.svc_uuid, savedDevices[0]?.char_uuid],
+    [localStorage.getItem('ssv_svc'), localStorage.getItem('ssv_chr')],
+  ];
+  for (const [service, characteristic] of sources) {
+    const svc = canonicalBleUUID(service);
+    const chr = canonicalBleUUID(characteristic);
+    if (svc && chr) return { svc, chr };
   }
-
-  let svc = sessionStorage.getItem('ssv_svc') || localStorage.getItem('ssv_svc');
-  let chr = sessionStorage.getItem('ssv_chr') || localStorage.getItem('ssv_chr');
-
-  if ((!svc || svc === DEFAULT_SVC) && savedDevices.length > 0) {
-    svc = savedDevices[0].svc_uuid;
-    chr = savedDevices[0].char_uuid;
-    if (svc) localStorage.setItem('ssv_svc', svc);
-    if (chr) localStorage.setItem('ssv_chr', chr);
-    if (savedDevices[0].friendly_name) localStorage.setItem('ssv_friendly_name', savedDevices[0].friendly_name);
-  }
-
-  return { svc: svc || DEFAULT_SVC, chr: chr || DEFAULT_CHR };
+  return { svc: DEFAULT_SVC, chr: DEFAULT_CHR };
 }
 
 async function fetchDevices() {
-  if (!authToken) return;
+  const token = authToken;
+  if (!token) return;
   try {
-    savedDevices = await apiGet('/devices');
+    const devices = await apiGet('/devices', token);
+    if (token !== authToken) return;
+    savedDevices = devices;
     updateDevicesUI();
     if (savedDevices.length > 0) {
       const dev = savedDevices[0];
-      const params = new URLSearchParams(window.location.search);
-      if (!params.get('device')) {
-        localStorage.setItem('ssv_svc', dev.svc_uuid);
-        localStorage.setItem('ssv_chr', dev.char_uuid);
-        if (dev.friendly_name) localStorage.setItem('ssv_friendly_name', dev.friendly_name);
-      }
       const descEl = document.getElementById('bleDeviceDesc');
       if (descEl && (!bleDevice || !bleDevice.gatt?.connected)) {
         descEl.textContent = dev.friendly_name || 'Moja naprava';
@@ -81,11 +81,11 @@ async function fetchDevices() {
 }
 
 async function saveCurrentDevice() {
-  const { svc, chr } = getDeviceUUIDs();
-  if (svc === DEFAULT_SVC) {
+  if (!bleChar || !_connectedUUIDs) {
     showToast('Ni aktivne naprave za shranjevanje.');
     return;
   }
+  const { svc, chr } = _connectedUUIDs;
   try {
     await apiPost('/devices', { svc_uuid: svc, char_uuid: chr, friendly_name: bleDevice ? bleDevice.name : 'Moja naprava' });
     showToast('Naprava shranjena v račun.');
@@ -113,7 +113,11 @@ function setDot(state, label) {
 }
 
 function findPairedDevice(known) {
-  if (!Array.isArray(known) || known.length === 0) return null;
+  if (!Array.isArray(known)) return null;
+  known = known.filter(device => device.id !== localStorage.getItem('ssv_forgotten_ble_id'));
+  const pairedId = localStorage.getItem('ssv_ble_id');
+  const previous = known.find(device => device.id === pairedId);
+  if (previous) return previous;
   const targetFriendly = (savedDevices[0]?.friendly_name || localStorage.getItem('ssv_friendly_name') || '').toLowerCase();
   if (targetFriendly) {
     const match = known.find(d => d.name && (d.name.toLowerCase() === targetFriendly || d.name.toLowerCase().includes(targetFriendly)));
@@ -140,77 +144,34 @@ async function bleConnect() {
     return;
   }
   _isConnecting = true;
-
+  const generation = _bleGeneration;
+  clearTimeout(reconnectTimer);
   const { svc, chr } = getDeviceUUIDs();
-  console.log('BLE: Starting connection sequence. Configured UUIDs - Service:', svc, 'Characteristic:', chr);
   _reconnectDelay = 2000;
   _reconnectAttempts = 0;
   if (_reconnectCountdownInterval) { clearInterval(_reconnectCountdownInterval); _reconnectCountdownInterval = null; }
   setDot('scanning', 'Išče napravo...');
 
   try {
-    if (typeof navigator.bluetooth.getDevices === 'function') {
-      try {
-        console.log('BLE: Checking for previously paired devices...');
-        const known = await navigator.bluetooth.getDevices();
-        const prev = findPairedDevice(known);
-        if (prev) {
-          console.log('BLE: Found matching previously paired device:', prev.name, 'Attempting auto-reconnect...');
-          bleDevice = prev;
-          bleDevice.removeEventListener('gattserverdisconnected', onDisconn);
-          bleDevice.addEventListener('gattserverdisconnected', onDisconn);
-          let success = false;
-          for (let attempt = 1; attempt <= 2; attempt++) {
-            try {
-              await bleGattConnect(svc, chr);
-              success = true;
-              break;
-            } catch (err) {
-              console.warn(`BLE: Auto-reconnect attempt ${attempt} failed:`, err.message);
-              if (attempt < 2) await new Promise(r => setTimeout(r, 800));
-            }
-          }
-          if (success) {
-            showToast('BLE vzpostavljena ✓');
-            const desc = document.getElementById('bleDeviceDesc');
-            if (desc) desc.textContent = bleDevice.name || 'SSV-STOP';
-            return;
-          }
-        } else {
-          console.log('BLE: No matching previously paired device found.');
-        }
-      } catch (e) {
-        console.warn('BLE: Auto-reconnect check failed (falling back to device picker):', e);
-      }
-    }
-
-    const reqFilters = [{ namePrefix: 'SSV' }];
+    // The chooser must open during this click, before a reconnect attempt consumes the gesture.
+    const filters = [{ namePrefix: 'SSV' }];
     const friendly = savedDevices[0]?.friendly_name || localStorage.getItem('ssv_friendly_name');
-    if (friendly && !friendly.toUpperCase().startsWith('SSV')) {
-      reqFilters.push({ namePrefix: friendly });
-    }
-    if (svc && svc !== DEFAULT_SVC) {
-      reqFilters.push({ services: [svc] });
-    }
-    console.log('BLE: Requesting device list from browser picker with filters:', reqFilters);
-    bleDevice = await navigator.bluetooth.requestDevice({
-      filters: reqFilters,
-      optionalServices: [svc]
-    });
-    console.log('BLE: Device selected:', bleDevice.name, 'ID:', bleDevice.id);
-    bleDevice.removeEventListener('gattserverdisconnected', onDisconn);
-    bleDevice.addEventListener('gattserverdisconnected', onDisconn);
+    if (friendly && !friendly.toUpperCase().startsWith('SSV')) filters.push({ namePrefix: friendly });
+    if (svc !== DEFAULT_SVC) filters.push({ services: [svc] });
+    const selected = await navigator.bluetooth.requestDevice({ filters, optionalServices: [svc] });
+    if (generation !== _bleGeneration) return;
+    bleDevice = selected;
     await bleGattConnect(svc, chr);
+    if (generation !== _bleGeneration) return;
+    localStorage.removeItem('ssv_forgotten_ble_id');
     showToast('BLE vzpostavljena ✓');
     const desc = document.getElementById('bleDeviceDesc');
-    if (desc) desc.textContent = bleDevice.name || 'SSV-STOP';
+    if (desc) desc.textContent = selected.name || 'SSV-STOP';
   } catch (e) {
-    console.error('BLE: Connection failed or user canceled the dialog:', e);
+    if (generation !== _bleGeneration) return;
     setDot('lost', 'Napaka - tapni za ponovni poskus');
     showToast('BLE: ' + (e.name === 'NotFoundError' ? 'Preklicano' : e.message));
-  } finally {
-    _isConnecting = false;
-  }
+  } finally { _isConnecting = false; }
 }
 
 function logDiagnosticInfo() {
@@ -230,38 +191,58 @@ function logDiagnosticInfo() {
 }
 
 async function bleGattConnect(svc, chr) {
-  console.log('BLE: Connecting to GATT server on device:', bleDevice.name);
-  bleServer = await bleDevice.gatt.connect();
-  console.log('BLE: GATT server connected. Retrieving service:', svc);
-  const service = await bleServer.getPrimaryService(svc);
-  console.log('BLE: Service retrieved. Retrieving characteristic:', chr);
-  bleChar = await service.getCharacteristic(chr);
-  console.log('BLE: Characteristic retrieved. Subscribing to notifications...');
-  await bleChar.startNotifications();
-  bleChar.addEventListener('characteristicvaluechanged', onBleVal);
-  console.log('BLE: Successfully subscribed to notifications.');
-  logDiagnosticInfo();
-  localStorage.setItem('ssv_svc', svc);
-  localStorage.setItem('ssv_chr', chr);
-  _reconnectAttempts = 0;
-  _reconnectDelay = 2000;
-  if (_reconnectCountdownInterval) { clearInterval(_reconnectCountdownInterval); _reconnectCountdownInterval = null; }
-  setDot('connected', bleDevice.name || 'SSV-STOP');
-  startRssiWatch();
+  const device = bleDevice;
+  if (!device) throw new Error('ESP2 ni izbran.');
+  const generation = _bleGeneration;
+  device.removeEventListener('gattserverdisconnected', onDisconn);
+  let characteristic;
+  try {
+    const server = await device.gatt.connect();
+    if (generation !== _bleGeneration) throw new Error('Povezava je preklicana.');
+    const service = await server.getPrimaryService(svc);
+    characteristic = await service.getCharacteristic(chr);
+    await characteristic.startNotifications();
+    if (generation !== _bleGeneration || !device.gatt.connected) throw new Error('Povezava je prekinjena.');
+    characteristic.addEventListener('characteristicvaluechanged', onBleVal);
+    device.addEventListener('gattserverdisconnected', onDisconn);
+    bleServer = server;
+    bleChar = characteristic;
+    _connectedUUIDs = { svc, chr };
+    localStorage.setItem('ssv_svc', svc);
+    localStorage.setItem('ssv_chr', chr);
+    localStorage.setItem('ssv_ble_id', device.id);
+    localStorage.setItem('ssv_friendly_name', device.name || 'SSV-STOP');
+    _reconnectAttempts = 0;
+    _reconnectDelay = 2000;
+    if (_reconnectCountdownInterval) { clearInterval(_reconnectCountdownInterval); _reconnectCountdownInterval = null; }
+    setDot('connected', device.name || 'SSV-STOP');
+    startRssiWatch();
+  } catch (error) {
+    characteristic?.removeEventListener('characteristicvaluechanged', onBleVal);
+    device.removeEventListener('gattserverdisconnected', onDisconn);
+    if (device.gatt.connected) device.gatt.disconnect();
+    if (generation === _bleGeneration) {
+      bleServer = null;
+      bleChar = null;
+      clearSignalUI();
+    }
+    throw error;
+  }
 }
 
 function onBleVal(e) {
+  if (e.target !== bleChar) return;
   if (!e.target.value || e.target.value.byteLength === 0) {
     console.log('BLE: Characteristic value changed, but payload is empty (0 bytes).');
     return;
   }
   const dataView = e.target.value;
-  const rawVal = Array.from(new Uint8Array(dataView.buffer));
+  const rawVal = Array.from(new Uint8Array(dataView.buffer, dataView.byteOffset, dataView.byteLength));
   const opcode = dataView.getUint8(0);
   console.log('BLE: Characteristic value changed. Payload:', rawVal);
   if (opcode === 0x01) {
     if (isRunning) {
-      let stopTimestamp = Date.now();
+      let stopTimestamp = performance.now();
       if (dataView.byteLength >= 3) {
         const latencyMs = (dataView.getUint8(1) << 8) | dataView.getUint8(2);
         stopTimestamp -= latencyMs;
@@ -276,7 +257,9 @@ function onBleVal(e) {
   }
 }
 
-function onDisconn() {
+function onDisconn(event) {
+  if (event.currentTarget !== bleDevice) return;
+  bleChar?.removeEventListener('characteristicvaluechanged', onBleVal);
   console.warn('BLE: Device disconnected:', bleDevice ? bleDevice.name : 'Unknown');
   bleChar = null;
   bleServer = null;
@@ -325,12 +308,14 @@ function scheduleReconnect() {
     _isConnecting = true;
     console.log('BLE: Attempting scheduled reconnect (' + _reconnectAttempts + '/' + MAX_RECONNECT_ATTEMPTS + ')...');
     setDot('scanning', 'Znova se povezujem (' + _reconnectAttempts + '/' + MAX_RECONNECT_ATTEMPTS + ')...');
-    const { svc, chr } = getDeviceUUIDs();
+    const { svc, chr } = _connectedUUIDs || getDeviceUUIDs();
+    const generation = _bleGeneration;
     try {
       await bleGattConnect(svc, chr);
       _reconnectDelay = 2000;
       _reconnectAttempts = 0;
     } catch (e) {
+      if (generation !== _bleGeneration) return;
       console.warn('BLE: Scheduled reconnect attempt failed:', e);
       _reconnectDelay = Math.min(_reconnectDelay * 2, 10000);
       scheduleReconnect();
@@ -342,6 +327,7 @@ function scheduleReconnect() {
 
 function forgetDevice() {
   console.log('BLE: User request to forget device.');
+  _bleGeneration++;
   clearTimeout(reconnectTimer);
   if (_reconnectCountdownInterval) { clearInterval(_reconnectCountdownInterval); _reconnectCountdownInterval = null; }
   _reconnectDelay = 2000;
@@ -349,7 +335,14 @@ function forgetDevice() {
   if (_rssiWatchAbort) { try { _rssiWatchAbort.abort(); } catch (_) {} _rssiWatchAbort = null; }
   _rssiEma = null;
   clearSignalUI();
-  if (bleDevice) bleDevice.removeEventListener('gattserverdisconnected', onDisconn);
+  bleChar?.removeEventListener('characteristicvaluechanged', onBleVal);
+  if (bleDevice) {
+    localStorage.setItem('ssv_forgotten_ble_id', bleDevice.id);
+    bleDevice.removeEventListener('gattserverdisconnected', onDisconn);
+    if (bleDevice.gatt?.connected) bleDevice.gatt.disconnect();
+  }
+  _connectedUUIDs = null;
+  for (const key of ['ssv_svc', 'ssv_chr', 'ssv_friendly_name', 'ssv_ble_id']) localStorage.removeItem(key);
   bleDevice = null;
   bleChar = null;
   bleServer = null;
@@ -364,21 +357,21 @@ function forgetDevice() {
 async function bleAutoConnect() {
   if (!navigator.bluetooth || bleChar || _isConnecting) return;
   _isConnecting = true;
+  const generation = _bleGeneration;
   const { svc, chr } = getDeviceUUIDs();
   if (typeof navigator.bluetooth.getDevices === 'function') {
     try {
       console.log('BLE Auto-Connect: Checking for previously paired devices...');
       const known = await navigator.bluetooth.getDevices();
+      if (generation !== _bleGeneration) return;
       const prev = findPairedDevice(known);
       if (prev) {
         console.log('BLE Auto-Connect: Found matching previously paired device:', prev.name, 'Attempting auto-reconnect...');
         setDot('scanning', 'Povezujem...');
         bleDevice = prev;
-        bleDevice.removeEventListener('gattserverdisconnected', onDisconn);
-        bleDevice.addEventListener('gattserverdisconnected', onDisconn);
-
         let success = false;
         for (let attempt = 1; attempt <= 2; attempt++) {
+          if (generation !== _bleGeneration) return;
           try {
             await bleGattConnect(svc, chr);
             success = true;
@@ -388,6 +381,7 @@ async function bleAutoConnect() {
             if (attempt < 2) await new Promise(r => setTimeout(r, 800));
           }
         }
+        if (generation !== _bleGeneration) return;
         if (success) {
           showToast('BLE vzpostavljena ✓');
           const desc = document.getElementById('bleDeviceDesc');

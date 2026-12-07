@@ -50,20 +50,35 @@ app.get('/api/health', (req, res) => {
 });
 
 app.use('/api/auth', authRoutes);
+app.use('/api/pause-cues', require('./routes/audio-presets'));
 app.use('/api/runs', requireAuth, runsRoutes);
 app.use('/api/devices', requireAuth, devicesRoutes);
 app.use('/api/admin', requireAdmin, adminRoutes);
+app.use('/api', (req, res) => res.status(404).json({ napaka: 'Pot API ne obstaja.' }));
 
 // Global error handler - always returns JSON (must be last app.use)
 app.use((err, req, res, next) => {
-  console.error(err);
+  if (res.headersSent) return next(err);
   const status = err.type === 'entity.parse.failed' ? 400 : (err.status || err.statusCode || 500);
-  res.status(status).json({ napaka: err.message || 'Interna napaka strežnika.' });
+  if (status >= 500) console.error(err.stack || err.message);
+  const message = {
+    400: 'Neveljavna zahteva.',
+    413: 'Zahteva je prevelika.',
+    415: 'Oblika zahteve ni podprta.',
+  }[status] || 'Interna napaka strežnika.';
+  res.status(status).json({ napaka: message });
 });
 
-app.listen(PORT, () => {
-  console.log(`SSV Stoparica backend running on port ${PORT}`);
-  const { seedDemo } = require('./seed-demo');
-  const db = require('./db');
-  seedDemo(db).catch(e => console.error('[seed-demo] failed:', e.message));
+const { seedDemo } = require('./seed-demo');
+seedDemo(require('./db')).then(() => {
+  const server = app.listen(PORT, process.env.HOST, () => {
+    console.log(`SSV Stoparica backend running on port ${PORT}`);
+  });
+  server.on('error', error => {
+    console.error('[fatal] Backend listener:', error.message);
+    process.exitCode = 1;
+  });
+}).catch(error => {
+  console.error('[fatal] Account provisioning failed:', error.message);
+  process.exitCode = 1;
 });

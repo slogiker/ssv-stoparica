@@ -62,18 +62,20 @@ async function startRssiWatch() {
     return;
   }
   if (_rssiWatchAbort) { try { _rssiWatchAbort.abort(); } catch (_) {} }
-  _rssiWatchAbort = new AbortController();
+  const device = bleDevice;
+  const watch = _rssiWatchAbort = new AbortController();
   _rssiEma = null;
   try {
     console.log('BLE RSSI: Starting watchAdvertisements on device...');
-    await bleDevice.watchAdvertisements({ signal: _rssiWatchAbort.signal });
-    bleDevice.addEventListener('advertisementreceived', (evt) => {
+    await device.watchAdvertisements({ signal: watch.signal });
+    if (watch.signal.aborted || device !== bleDevice) return;
+    device.addEventListener('advertisementreceived', (evt) => {
       const rssi = evt.rssi;
       console.log('BLE RSSI: Advertisement packet received. Raw RSSI:', rssi, 'dBm');
       if (typeof rssi !== 'number') return;
       _rssiEma = _rssiEma === null ? rssi : _rssiEma + RSSI_EMA_ALPHA * (rssi - _rssiEma);
       updateSignalUI(Math.round(_rssiEma));
-    });
+    }, { signal: watch.signal });
   } catch (e) {
     console.warn('BLE RSSI: watchAdvertisements failed or was aborted:', e.message);
   }

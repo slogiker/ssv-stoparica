@@ -1,7 +1,7 @@
 // SSV Stoparica - History Main Script
 
 const API = '/api';
-const authToken = localStorage.getItem('ssv_token') || null;
+let authToken = null;
 
 function escapeHtml(str) {
   if (!str) return '';
@@ -49,10 +49,8 @@ function parseDateSafe(val) {
   if (val instanceof Date) return isNaN(val.getTime()) ? new Date() : val;
   if (typeof val === 'number') return new Date(val);
   const s = String(val).trim();
-  let d = new Date(s);
-  if (!isNaN(d.getTime())) return d;
-  const sIso = s.replace(' ', 'T');
-  d = new Date(sIso.endsWith('Z') ? sIso : sIso + 'Z');
+  const iso = /^\d{4}-\d{2}-\d{2} \d/.test(s) ? s.replace(' ', 'T') + 'Z' : s;
+  const d = new Date(iso);
   if (!isNaN(d.getTime())) return d;
   const m = s.match(/^(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})(?:[,\s]+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/);
   if (m) {
@@ -70,56 +68,33 @@ function parseDateSafe(val) {
 
 // ── LOAD RUNS ──
 async function loadRuns() {
-  if (authToken) {
+  const token = authToken = safeStorage.local.get('ssv_token');
+  const owner = accountId(token);
+  if (owner && navigator.onLine !== false) {
     try {
-      const r = await fetch(API + '/runs', { headers: { 'Authorization': 'Bearer ' + authToken } });
+      const r = await fetch(API + '/runs', { headers: { Authorization: 'Bearer ' + token } });
       if (!r.ok) throw new Error();
       const data = await r.json();
-      runs = data.map(r => {
-        const d = parseDateSafe(r.datum);
-        return {
-          id: r.id,
-          datum: d.toLocaleString('sl-SI'),
-          datumIso: d.toISOString(),
-          ekipa: r.ekipa || '-',
-          disc: r.disciplina,
-          ms: Math.round((r.cas_s || 0) * 1000),
-          time: fmtFull(Math.round((r.cas_s || 0) * 1000))
-        };
-      });
-    } catch (e) {
-      showToast('Napaka pri nalaganju rezultatov.');
+      if (safeStorage.local.get('ssv_token') !== token) return;
+      saveAccountRuns(owner, data.map(serverRun));
+    } catch {
+      if (safeStorage.local.get('ssv_token') !== token) return;
+      showToast('Prikazani so lokalno shranjeni rezultati.');
     }
-  } else {
-    // Guest: read from localStorage
-    let stored = JSON.parse(localStorage.getItem('ssv_h') || '[]');
-    const oneWeek = 7 * 86400000;
-    const now = Date.now();
-    const filtered = stored.filter(h => !h._ts || (now - h._ts) < oneWeek);
-    if (filtered.length !== stored.length) {
-      stored = filtered;
-      localStorage.setItem('ssv_h', JSON.stringify(stored));
-    }
-    runs = stored.map(r => {
-      const d = parseDateSafe(r.datumIso || r.datum);
-      return {
-        ...r,
-        datum: d.toLocaleString('sl-SI'),
-        datumIso: d.toISOString(),
-        ms: Math.round((r.ms || 0)),
-        time: r.time || fmtFull(Math.round((r.ms || 0)))
-      };
-    });
   }
+  runs = owner ? readAccountRuns(owner) : readGuestRuns().map(run => {
+    const date = parseDateSafe(run.datumIso || run.datum);
+    return { ...run, datum: date.toLocaleString('sl-SI'), datumIso: date.toISOString(), time: fmtFull(run.ms) };
+  });
   buildHistoryView();
   buildTeamFilters();
 }
 
 // ── BUILD VIEW ──
-function buildHistoryView() {
+function buildHistoryView(selectAll = true) {
   saveFilterState();
   const filtered = getHvFiltered();
-  hvChecked = new Set(filtered.map(r => r.id));
+  hvChecked = new Set(filtered.filter(run => selectAll || hvChecked.has(run.id)).map(run => run.id));
   const container = document.getElementById('hvRuns');
   if (container) {
     container.innerHTML = '';
@@ -203,8 +178,8 @@ function makeRunItem(r) {
     <div class="hv-run-check${hvChecked.has(r.id) ? ' checked' : ''}"></div>
     <span class="hv-run-id">#${r.id}</span>
     <div class="hv-run-body">
-      <span class="hv-run-time">${r.time}</span>
-      <span class="hv-run-meta">${escapeHtml(r.ekipa)} \u00b7 ${r.disc === 'zimska' ? 'Zimska' : 'Letna'} \u00b7 ${r.datum}</span>
+      <span class="hv-run-time">${escapeHtml(r.time)}</span>
+      <span class="hv-run-meta">${escapeHtml(r.ekipa)} \u00b7 ${r.disc === 'zimska' ? 'Zimska' : 'Letna'} \u00b7 ${escapeHtml(r.datum)}${r.pending ? ' · Čaka na sinhronizacijo' : ''}</span>
     </div>
     <button class="hv-run-hover-del" title="Izbriši ta vnos">&#128465;</button>`;
 
@@ -239,6 +214,7 @@ function makeRunItem(r) {
 
   content.addEventListener('touchstart', e => {
     touchStartX = e.touches[0].clientX;
+    touchMoveX = touchStartX;
     content.style.transition = 'none';
     isSwiping = false;
   }, { passive: true });
@@ -257,7 +233,7 @@ function makeRunItem(r) {
     }
   }, { passive: true });
 
-  content.addEventListener('touchend', e => {
+  content.addEventListener('touchend', () => {
     content.style.transition = 'transform 0.2s ease';
     const diff = touchMoveX - touchStartX;
     if (diff < -40) {
@@ -269,34 +245,59 @@ function makeRunItem(r) {
     touchStartX = 0;
     touchMoveX = 0;
   });
+  content.addEventListener('touchcancel', () => {
+    isSwiping = false;
+    content.style.transform = '';
+  });
 
   return el;
 }
 
-async function deleteSingleRun(id) {
-  if (!confirm('Ali res želiš izbrisati ta rezultat?')) return;
-  if (authToken) {
-    try {
-      const r = await fetch(API + '/runs/' + id, {
-        method: 'DELETE',
-        headers: { 'Authorization': 'Bearer ' + authToken }
-      });
-      if (r.status === 204) {
-        showToast('Rezultat izbrisan.');
-      } else {
-        showToast('Napaka pri brisanju.');
-      }
-    } catch {
-      showToast('Napaka pri brisanju.');
-    }
-  } else {
-    showToast('Rezultat izbrisan.');
-  }
+let deletingRuns = false;
 
-  runs = runs.filter(x => x.id !== id);
-  localStorage.setItem('ssv_h', JSON.stringify(runs));
-  hvChecked.delete(id);
-  buildHistoryView();
+function deleteSingleRun(id) {
+  return deleteRuns([id], 'Ali res želiš izbrisati ta rezultat?');
+}
+
+function deleteSelected() {
+  const selected = getHvFiltered().filter(run => hvChecked.has(run.id));
+  return deleteRuns(selected.map(run => run.id), `Izbrišem izbrane rezultate (${selected.length})?`);
+}
+
+async function deleteRuns(ids, message) {
+  if (!ids.length || deletingRuns || !confirm(message)) return;
+  const token = authToken;
+  if (safeStorage.local.get('ssv_token') !== token) {
+    await loadRuns();
+    return;
+  }
+  const owner = accountId(token);
+  const removed = new Set();
+  deletingRuns = true;
+  try {
+    if (owner) {
+      for (const id of ids) {
+        if (id < 0 || safeStorage.local.get('ssv_token') !== token) continue;
+        try {
+          const response = await fetch(API + '/runs/' + id, {
+            method: 'DELETE', headers: { Authorization: 'Bearer ' + token },
+          });
+          if (response.status === 204 || response.status === 404) removed.add(id);
+        } catch { /* Leave unsent deletions visible. */ }
+      }
+      const cached = readStoredRuns(accountRunsKey(owner));
+      saveAccountRuns(owner, cached.filter(run => !removed.has(run.id)));
+    } else {
+      ids.forEach(id => removed.add(id));
+      saveGuestRuns(readGuestRuns().filter(run => !removed.has(run.id)));
+    }
+    runs = runs.filter(run => !removed.has(run.id));
+    buildHistoryView(false);
+    buildTeamFilters();
+    if (removed.size === ids.length) showToast(ids.length === 1 ? 'Rezultat izbrisan.' : 'Izbrani rezultati izbrisani.');
+    else if (ids.every(id => id < 0)) showToast('Počakajte, da se rezultati sinhronizirajo.');
+    else showToast(`Izbrisanih: ${removed.size} od ${ids.length}.`);
+  } finally { deletingRuns = false; }
 }
 
 // ── INTERACTIONS ──
@@ -369,7 +370,7 @@ function updateHvStats() {
     document.getElementById('hvPR').textContent = '-';
     document.getElementById('hvAvg').textContent = '-';
     document.getElementById('hvCount').textContent = '0';
-    document.getElementById('hvChart').innerHTML = '';
+    renderChart([]);
     return;
   }
   const best = selected.reduce((b, r) => r.ms < b.ms ? r : b);
@@ -411,6 +412,21 @@ function updateAllCheckmarksUI() {
 }
 
 // ── INIT ──
+window.addEventListener('storage', event => {
+  const owner = accountId(authToken);
+  if (event.key === 'ssv_token' || event.key === null || (owner && event.key === OFFLINE_QUEUE_KEY)
+    || event.key === (owner ? accountRunsKey(owner) : GUEST_RUNS_KEY)) {
+    if (!deletingRuns) {
+      const currentToken = safeStorage.local.get('ssv_token');
+      if (currentToken !== authToken) loadRuns();
+      else {
+        runs = owner ? readAccountRuns(owner) : readGuestRuns();
+        buildHistoryView(false);
+        buildTeamFilters();
+      }
+    }
+  }
+});
 restoreFilterState();
 loadRuns();
 initResizers();

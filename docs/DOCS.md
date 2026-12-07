@@ -2,10 +2,10 @@
 
 ## Overview
 
-SSV Stoparica is a Progressive Web App (PWA) used by SSV (spajanje sesalnega voda) firefighter competition trainers to precisely time runs. A phone running the app replaces the traditional hardware display/speaker combination.
+SSV Stoparica is a browser stopwatch used by SSV (spajanje sesalnega voda) firefighter competition trainers to time runs.
 
 **Key design decisions:**
-- Vanilla JS, no framework — runs offline, installable as PWA
+- Vanilla JavaScript with on-device timing once the page loads
 - ESP2 wireless stop button communicates over BLE (Web Bluetooth API)
 - Backend is optional — guests store results locally, logged-in users sync to SQLite
 - Audio gate — timer only starts once the GZS start sound fully plays
@@ -19,7 +19,7 @@ SSV Stoparica is a Progressive Web App (PWA) used by SSV (spajanje sesalnega vod
         │
         │  BLE notify (0x01)
         ▼
-[PWA on Android phone]  ←→  [Node.js + Express API]
+[Browser on phone]      ←→  [Node.js + Express API]
                                       │
                                   [SQLite DB]
                                       │
@@ -32,7 +32,7 @@ SSV Stoparica is a Progressive Web App (PWA) used by SSV (spajanje sesalnega vod
 
 | Layer | Technology |
 |-------|-----------|
-| Frontend | Vanilla HTML/CSS/JS, PWA (manifest + service worker) |
+| Frontend | Vanilla HTML/CSS/JS |
 | Backend | Node.js 20 + Express 4 |
 | Database | SQLite via `better-sqlite3` (sync API) |
 | Auth | JWT (7-day expiry) + bcrypt (12 rounds) |
@@ -331,11 +331,12 @@ Dev account: `test / test`
 
 ---
 
-## PWA — Offline & Installability
+## Timing during connection loss
 
-- `manifest.json` — enables "Add to Home Screen" on Android/iOS
-- `sw.js` — service worker (caches static assets for offline use)
-- GZS audio files are embedded as base64 in `app.js` — no external fetch needed, works offline
+- Load the page while online. The stopwatch can then continue timing if the connection drops.
+- `sounds.js` contains the GZS recordings, so they can play after the page loads.
+- Guest results and queued account results use browser storage. The account queue syncs when connectivity returns.
+- `sw.js` retires registrations from the old installable version.
 
 ---
 

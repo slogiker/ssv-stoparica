@@ -1,56 +1,46 @@
 #!/usr/bin/env bash
 set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
 
-echo "=== SSV Stoparica - dev start ==="
-
-# 1. Backend deps
-cd "$ROOT/backend"
-if [ ! -d node_modules ]; then
-  echo "Installing backend dependencies..."
-  npm install
+if [ ! -d backend/node_modules ]; then
+  npm ci --prefix backend
 fi
 
-# 2. Create data dir for SQLite
-mkdir -p "$ROOT/backend/data"
+if [ -z "${JWT_SECRET:-}" ] && [ ! -f .env ]; then
+  export JWT_SECRET="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("hex"))')"
+fi
 
-# 3. Seed DB if empty
-echo "Seeding database..."
-node seed.js
+BACKEND_PID=
+PROXY_PID=
+DEV_PROFILE=
+API_PORT="${SSV_DEV_API_PORT:-4827}"
+PROXY_PORT="${SSV_DEV_PROXY_PORT:-8080}"
+cleanup() {
+  if [ -n "$PROXY_PID" ]; then kill "$PROXY_PID" 2>/dev/null || true; fi
+  if [ -n "$BACKEND_PID" ]; then kill "$BACKEND_PID" 2>/dev/null || true; fi
+  if [ -n "$DEV_PROFILE" ]; then
+    rm -rf -- "$DEV_PROFILE"
+  fi
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
-# 4. Start backend
-echo "Starting backend on :4827..."
-node index.js &
+HOST=127.0.0.1 PORT="$API_PORT" DB_PATH="${SSV_DEV_DB_PATH:-$ROOT/backend/data/stoparica.db}" node backend/index.js &
 BACKEND_PID=$!
-sleep 1
+for ((attempt=0; attempt<50; attempt++)); do
+  if ! kill -0 "$BACKEND_PID" 2>/dev/null; then wait "$BACKEND_PID"; exit 1; fi
+  if curl -fsS --max-time 1 "http://127.0.0.1:$API_PORT/api/health" >/dev/null 2>&1; then break; fi
+  sleep .2
+done
+if ! curl -fsS --max-time 1 "http://127.0.0.1:$API_PORT/api/health" >/dev/null; then exit 1; fi
 
-# 5. Start dev proxy
-echo "Starting dev proxy on :8080..."
-python3 "$ROOT/scripts/dev-proxy.py" 8080 &
+SSV_DEV_API_PORT="$API_PORT" python3 scripts/dev-proxy.py "$PROXY_PORT" &
 PROXY_PID=$!
-sleep 1
-
-# 6. Open Chrome with a fresh throwaway profile (no cache, no SW state)
-DEV_PROFILE="$(mktemp -d /tmp/ssv-dev-chrome-XXXXX)"
-echo "Opening Chrome (fresh profile: $DEV_PROFILE)..."
-google-chrome \
-  --new-window \
-  --user-data-dir="$DEV_PROFILE" \
-  --disable-application-cache \
-  --disk-cache-size=0 \
-  "http://localhost:8080" \
-  2>/dev/null &
-
-echo ""
-echo "Running:"
-echo "  Backend  PID $BACKEND_PID  → http://localhost:4827"
-echo "  Proxy    PID $PROXY_PID   → http://localhost:8080"
-echo "  Profile  $DEV_PROFILE (deleted on exit)"
-echo ""
-echo "Login: test / test"
-echo ""
-echo "Press Ctrl+C to stop all."
-
-# Wait and clean up on exit
-trap "kill $BACKEND_PID $PROXY_PID 2>/dev/null; rm -rf '$DEV_PROFILE'; echo 'Stopped.'" EXIT INT
-wait
+echo "Stoparica runs at http://localhost:$PROXY_PORT (demo: test / test1234)."
+if [ "${1:-}" != "--no-browser" ] && command -v google-chrome >/dev/null; then
+  DEV_PROFILE="$(mktemp -d /tmp/ssv-dev-chrome-XXXXX)"
+  google-chrome --new-window --user-data-dir="$DEV_PROFILE" "http://localhost:$PROXY_PORT" 2>/dev/null &
+fi
+wait -n "$BACKEND_PID" "$PROXY_PID"

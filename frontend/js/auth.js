@@ -3,7 +3,7 @@
 let _migrationResolve = null;
 
 function checkMigration() {
-  const stored = JSON.parse(localStorage.getItem('ssv_h') || '[]');
+  const stored = readGuestRuns();
   if (!stored.length) return;
   const textEl = document.getElementById('migrationText');
   if (textEl) {
@@ -14,33 +14,21 @@ function checkMigration() {
   return new Promise(resolve => { _migrationResolve = resolve; });
 }
 
-async function resolveMigration(confirm) {
-  const modal = document.getElementById('migrationModal');
-  if (modal) modal.classList.remove('open');
-  if (confirm) {
-    const stored = JSON.parse(localStorage.getItem('ssv_h') || '[]');
-    const failed = [];
-    for (const item of stored) {
-      try {
-        await apiPost('/runs', {
-          ekipa: item.ekipa,
-          disciplina: item.disc,
-          cas_s: parseFloat((item.ms / 1000).toFixed(3))
-        });
-      } catch { failed.push(item); }
-    }
-    if (failed.length) {
-      localStorage.setItem('ssv_h', JSON.stringify(failed));
-      showToast(`Napaka pri prenosu ${failed.length} vnosov.`);
-    } else {
-      localStorage.removeItem('ssv_h');
-      showToast('Rezultati uspešno preneseni.');
-    }
-    syncRunsFromServer();
-  } else {
-    localStorage.removeItem('ssv_h');
-    showToast('Lokalni rezultati izbrisani.');
+function resolveMigration(transfer) {
+  document.getElementById('migrationModal')?.classList.remove('open');
+  const ownerId = accountId(authToken);
+  if (transfer && ownerId) {
+    const queue = readGuestRuns().filter(run => run.ms > 0 && run.ms <= 86400000).map(run => {
+      const recordedAt = run._ts || Date.parse(run.datumIso) || Date.now();
+      return {
+        ownerId, ekipa: run.ekipa, disciplina: run.disc, cas_s: run.ms / 1000,
+        request_id: createRunRequestId(), recorded_at: new Date(recordedAt).toISOString(), recordedAt,
+      };
+    });
+    enqueueOfflineRuns(queue);
+    showToast('Lokalni rezultati čakajo na sinhronizacijo.');
   }
+  if (!transfer || ownerId) saveGuestRuns([]);
   if (_migrationResolve) { _migrationResolve(); _migrationResolve = null; }
 }
 
@@ -54,8 +42,10 @@ async function doLogin(login, geslo) {
     closeAuthModal();
     await checkMigration();
     updateAuthUI();
+    refreshRunSummary();
     showToast('Dobrodošel, ' + currentUser + '!');
     syncRunsFromServer();
+    flushOfflineQueue();
     await fetchDevices();
     if (!bleChar && !_isConnecting && typeof bleAutoConnect === 'function') {
       bleAutoConnect();
@@ -76,8 +66,10 @@ async function doRegister(ime, email, geslo) {
     closeAuthModal();
     await checkMigration();
     updateAuthUI();
+    refreshRunSummary();
     showToast('Registracija uspešna. Dobrodošel, ' + currentUser + '!');
     syncRunsFromServer();
+    flushOfflineQueue();
     await fetchDevices();
     if (!bleChar && !_isConnecting && typeof bleAutoConnect === 'function') {
       bleAutoConnect();
@@ -96,25 +88,9 @@ function doLogout() {
   localStorage.removeItem('ssv_friendly_name');
   savedDevices = [];
   if (typeof updateDevicesUI === 'function') updateDevicesUI();
-  history = [];
-  localStorage.removeItem('ssv_h');
-  pr = null;
-
-  const lastTime = document.getElementById('lastTime');
-  const prTime = document.getElementById('prTime');
-  const todayTime = document.getElementById('todayTime');
+  refreshRunSummary();
   const lastPr = document.getElementById('lastPr');
-  const lastStrip = document.getElementById('lastStrip');
-  const prStrip = document.getElementById('prStrip');
-  const todayStrip = document.getElementById('todayStrip');
-
-  if (lastTime) lastTime.textContent = '-';
-  if (prTime) prTime.textContent = '-';
-  if (todayTime) todayTime.textContent = '-';
-  if (lastPr) lastPr.className = 'last-pr';
-  if (lastStrip) lastStrip.style.opacity = '.5';
-  if (prStrip) prStrip.style.opacity = '.5';
-  if (todayStrip) todayStrip.style.opacity = '.5';
+  if (lastPr) lastPr.classList.remove('show');
 
   updateAuthUI();
   showToast('Odjavljeni ste.');
@@ -128,7 +104,8 @@ function getRoleFromToken() {
     const jsonPayload = decodeURIComponent(window.atob(base64).split('').map(c => {
       return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2);
     }).join(''));
-    return JSON.parse(jsonPayload).vloga || 'user';
+    const payload = JSON.parse(jsonPayload);
+    return payload.role || payload.vloga || 'user';
   } catch (e) {
     return 'user';
   }
@@ -153,7 +130,7 @@ function updateAuthUI() {
     btn.innerHTML = '&#128100;';
     btn.classList.remove('lit');
     btn.title = 'Prijava / Registracija';
-    btn.onclick = openAuthModal;
+    btn.onclick = () => openAuthModal('login');
     if (saveBtn) saveBtn.style.display = 'none';
     if (adminRow) adminRow.style.display = 'none';
     savedDevices = [];
@@ -163,37 +140,15 @@ function updateAuthUI() {
 let _syncRunsRetryTimer = null;
 async function syncRunsFromServer() {
   if (!authToken) return;
+  const token = authToken;
   try {
-    const runs = await apiGet('/runs');
+    const runs = await apiGet('/runs', token);
+    if (authToken !== token) return;
     if (_syncRunsRetryTimer) { clearTimeout(_syncRunsRetryTimer); _syncRunsRetryTimer = null; }
-    history = runs.map((r) => {
-      const iso = r.datum.replace(' ', 'T');
-      return {
-        id: r.id,
-        datum: new Date(iso + 'Z').toLocaleString('sl-SI'),
-        datumIso: new Date(iso + 'Z').toISOString(),
-        ekipa: r.ekipa || '-',
-        disc: r.disciplina,
-        ms: Math.round(r.cas_s * 1000),
-        time: fmtFull(Math.round(r.cas_s * 1000))
-      };
-    });
-    localStorage.setItem('ssv_h', JSON.stringify(history));
-    const prRun = history.reduce((best, r) => (!best || r.ms < best.ms) ? r : best, null);
-    if (prRun) {
-      pr = prRun.ms;
-      const prTimeEl = document.getElementById('prTime');
-      const prStrip = document.getElementById('prStrip');
-      if (prTimeEl) prTimeEl.textContent = fmtFull(pr);
-      if (prStrip) prStrip.style.opacity = '1';
-    }
-    if (history.length > 0) {
-      const lastTimeEl = document.getElementById('lastTime');
-      const lastStrip = document.getElementById('lastStrip');
-      if (lastTimeEl) lastTimeEl.textContent = history[0].time;
-      if (lastStrip) lastStrip.style.opacity = '1';
-    }
+    saveAccountRuns(accountId(token), runs.map(serverRun));
+    refreshRunSummary();
   } catch (e) {
+    if (authToken !== token) return;
     console.warn('Runs sync paused/failed:', e.message);
     const isTransient = e.message === _TRANSIENT_MSG ||
                         e instanceof TypeError || 
@@ -296,8 +251,14 @@ async function submitPasswordChange(e) {
 }
 
 async function submitDeleteAccount() {
+  const ownerId = accountId(authToken);
   try {
     await apiDelete('/auth/account');
+    if (ownerId) {
+      safeStorage.local.remove(accountRunsKey(ownerId));
+      const queue = readOfflineQueue().filter(item => item.ownerId !== ownerId);
+      safeStorage.local.set(OFFLINE_QUEUE_KEY, JSON.stringify(queue));
+    }
     closeAccountModal();
     doLogout();
     showToast('Račun je bil izbrisan.');

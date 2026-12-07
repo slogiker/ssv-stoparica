@@ -78,4 +78,11 @@ try {
   // Ignore if uuid column does not exist
 }
 
+db.transaction(() => {
+  if (!db.pragma('table_info(runs)').some(column => column.name === 'request_id')) {
+    db.exec('ALTER TABLE runs ADD COLUMN request_id TEXT');
+  }
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_runs_user_request ON runs(user_id, request_id)');
+}).immediate();
+
 module.exports = db;
